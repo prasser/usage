@@ -93,9 +93,9 @@ date, excluding Completed and Ghost). Missing or inconsistent activity dates are
 classified as Stale. `Open Requests` is used for consistency warnings; `Project Status`
 is authoritative. These are snapshot classifications, not historical status counts.
 
-The reference date is taken from the latest YYYY-MM-DD date in the input filenames,
-or today's date if none is present. Override it using `--as-of YYYY-MM-DD`.
-This changes the staleness reference, not the underlying snapshot status.
+The staleness reference date is always today's local calendar date at runtime.
+The input filenames do not affect this reference date. The underlying project status
+still reflects the supplied export snapshot.
 
 Visualization 08 measures elapsed calendar days from `First Received` to `Last Activity`
 for completed projects. Invalid or reversed dates are excluded. Boxplots show medians,
