@@ -81,6 +81,7 @@ or completion.
 | 06 | `06_unique_people_per_quarter_completed.png` | Unique PIs, team members and their union per quarter for completed projects, regardless of request count. |
 | 07 | `07_project_status_per_quarter.png` | Current status of projects with requests, grouped into Completed, Ghost (Awaiting request), Stale (last activity more than three calendar months ago, excluding Completed and Ghost) and Ongoing (other known statuses not classified as Stale). |
 | 08 | `08_completed_project_duration_per_quarter.png` | Boxplots of elapsed days from First Received to Last Activity for completed projects with requests; median labels and sample sizes, no individual points, display capped at 730 days. |
+| 09 | `09_overview_summary.png` | Summary of metrics from figures 01–08: totals and averages overall, through 2025 and for 2026, plus changes in averages. |
 
 Project counts use distinct project acronyms within each quarter. People counts
 deduplicate email addresses within each quarter and are not cumulative.
@@ -92,6 +93,14 @@ dates for other known statuses are counted as Ongoing with a warning.
 Figure 08 uses Last Activity as a proxy for completion, excludes invalid durations,
 and retains all valid durations in its statistics despite the display limit.
 Recent registration cohorts may be biased toward shorter durations.
+
+Figure 09 aligns count metrics to the observed registration-quarter span, includes
+zero quarters, and averages duration per completed project (sum in project-days).
+People totals sum quarterly distinct counts, not period-wide unique individuals.
+The trend compares 2026 with the period through 2025; incomplete recent quarters
+are not annualized. Color indicates a directional preference, not proven quality
+improvement; Ongoing is neutral. Missing periods or averages are shown as unavailable.
+The qualitative word cloud (00) is excluded from numerical summary.
 
 ### Maintaining visualizations
 
