@@ -107,75 +107,9 @@ TOPIC_SPACY_MODEL = "de_core_news_sm"
 TOPIC_NER_MODEL = "HUMADEX/german_medical_ner"
 TOPIC_EMBEDDING_MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 
-TOPIC_STOP_WORDS = set("""
-    patient patienten patientin patientinnen proband probanden teilnehmer teilnehmende
-    person mensch gruppe kohorte population fall faelle fallzahl stichprobe
-    studie studien studienprojekt observationsstudie beobachtungsstudie
-    kohortenstudie pilotstudie retrospektiv prospektiv randomisiert monozentrisch
-    multizentrisch klinisch medizinisch wissenschaftlich aktuell moeglich
-    projekt forschung forschungsprojekt untersuchung analyse auswertung
-    datenanalyse daten datensatz routinedaten routinebildgebungsdaten
-    datenerhebung erfassung dokumentation information parameter messwert
-    ergebnis ziel zielsetzung fragestellung hypothese einfluss zusammenhang
-    vergleich methode verfahren prozess zeit zeitraum jahr tag anzahl
-    diagnose diagnostik behandlung therapie krankheit erkrankung symptom
-    klinik universitaet universitaetsmedizin charite bih medic highmed fdpg racoon
-    combine quick covidstudie
-    patient patients participant participants cohort population study studies
-    research project data dataset analysis assessment evaluation result results
-    aim objective objectives methods method effect impact clinical medical
-    retrospective prospective diagnosis treatment disease diseases symptom
-    symptoms outcome outcomes sample samples trial trials
-""".split())
-
-# Explicit aliases only: do not automatically equate medically related concepts.
-# Extend this dictionary as additional spelling variants occur in the corpus.
-TOPIC_ALIASES = {
-    "Sepsis": ("sepsis",),
-    "Septischer Schock": ("septischer schock", "septischen schocks", "septisch schock",
-                          "septic shock"),
-    "Biomarker": ("biomarker", "biomarkers"),
-    "Myokardinfarkt": ("herzinfarkt", "myocardial infarction", "myokardinfarkt"),
-    "Herzinsuffizienz": ("herzinsuffizienz", "heart failure"),
-    "Schlaganfall": ("schlaganfall", "stroke", "apoplex"),
-    "Magnetresonanztomographie": ("magnetresonanztomographie",
-                                  "magnetresonanztomografie", "mrt", "mri"),
-    "Computertomographie": ("computertomographie", "computertomografie", "ct"),
-    "Akutes Nierenversagen": ("akutes nierenversagen", "akut nierenversagen",
-                              "akute nierenschaedigung", "acute kidney injury", "aki"),
-    "COVID-19": ("covid-19", "covid19", "covid 19"),
-    "SARS-CoV-2": ("sars-cov-2", "sars cov 2"),
-    "Diabetes mellitus Typ 2": ("typ-2-diabetes", "typ 2 diabetes",
-                                "diabetes mellitus typ 2", "type 2 diabetes", "t2dm"),
-    "Diabetes mellitus Typ 1": ("typ-1-diabetes", "typ 1 diabetes",
-                                "diabetes mellitus typ 1", "type 1 diabetes", "t1dm"),
-    "COPD": ("copd", "chronisch obstruktive lungenerkrankung",
-             "chronisch obstruktiv lungenerkrankung"),
-    "Intensivmedizin": ("intensivmedizin", "intensive care medicine"),
-    "Mortalität": ("mortalitaet", "mortalität", "sterblichkeit", "mortality"),
-    "Künstliche Intelligenz": ("künstliche intelligenz", "künstlich intelligenz",
-                               "artificial intelligence"),
-    "Maschinelles Lernen": ("maschinelles lernen", "maschinell lernen", "machine learning"),
-}
-
-TOPIC_MEDICAL_EXAMPLES = (
-    "Krankheiten, Pathophysiologie: Sepsis, Herzinfarkt, Pneumonie, Diabetes",
-    "Tumoren, Onkologie, Krebs, Metastasen, Immuntherapie",
-    "Symptome, Komplikationen, Organversagen, Atemnot, Entzündung",
-    "Bildgebung, Radiologie, Magnetresonanztomographie, Ultraschall",
-    "Labormedizin, Biomarker, Genetik, Proteomik, molekulare Diagnostik",
-    "Medikamente, Arzneimittel, Operation, Beatmung, Transplantation",
-    "Klinische Endpunkte, Überleben, Mortalität, Morbidität, Prognose",
-    "Intensivmedizin, Notfallmedizin, Neurologie, Kardiologie, Pädiatrie",
-    "Medizinische Informatik, klinische Entscheidungsunterstützung, künstliche Intelligenz",
-)
-TOPIC_GENERIC_EXAMPLES = (
-    "Studie, Forschungsprojekt, Hypothese, Fragestellung, Ziel, Untersuchung",
-    "Retrospektive Analyse, Datenerhebung, Routinedaten, Parameter, Auswertung",
-    "Patienten, Probanden, Studienpopulation, Kohorte, Stichprobe",
-    "Organisation, Universität, Institution, Projektname, Krankenhausverwaltung",
-    "Informationen, Ergebnisse, Methoden, Anzahl, Zeitraum, Vergleich",
-)
+# Numerical thresholds only: no manually curated stop words, synonyms or topics.
+TOPIC_MIN_NER_CONFIDENCE = 0.65
+TOPIC_MERGE_SIMILARITY = 0.96
 
 
 def topic_key(value: str) -> str:
@@ -187,64 +121,122 @@ def topic_key(value: str) -> str:
     return "".join(character for character in value if character.isalnum())
 
 
-def topic_candidate(span, aliases: dict[str, str], entity_score: float = 0.0):
-    """Return a normalized key and readable label, excluding generic fragments."""
-    def generic(token):
-        return (
-            token.is_stop
-            or topic_key(token.text) in TOPIC_STOP_WORDS
-            or topic_key(token.lemma_) in TOPIC_STOP_WORDS
-        )
-
+def topic_candidate(span):
+    """Normalize a medical entity using spaCy's built-in linguistic analysis."""
     start, end = 0, len(span)
-    while start < end and (span[start].is_punct or generic(span[start])):
+    while start < end and (span[start].is_punct or span[start].is_stop):
         start += 1
-    while end > start and (span[end - 1].is_punct or generic(span[end - 1])):
+    while end > start and (span[end - 1].is_punct or span[end - 1].is_stop):
         end -= 1
     if start == end:
         return None
 
     span = span[start:end]
     surface = span.text.strip()
+    if "@" in surface or "http" in surface.casefold():
+        return None
+    if not any(token.is_alpha or any(c.isalpha() for c in token.text) for token in span):
+        return None
+
+    # Ignore ordinary person, organization and place names when the entire
+    # candidate is classified as such by the general German NER model.
+    if any(
+        entity.start <= span.start and entity.end >= span.end
+        and entity.label_ in {"PER", "PERSON", "ORG", "LOC", "GPE"}
+        for entity in span.doc.ents
+    ):
+        return None
+
     lemmas = " ".join(
         token.text if token.text.isupper() else token.lemma_ or token.text
         for token in span
     )
     key = topic_key(lemmas)
-    canonical = aliases.get(topic_key(surface)) or aliases.get(key)
-    if canonical:
-        return topic_key(canonical), canonical, True
-
-    if len(key) < 3 or len(span) > 6 or not any(c.isalpha() for c in surface):
-        return None
-    if "@" in surface or "http" in surface.casefold() or key in TOPIC_STOP_WORDS:
-        return None
-    if not any(token.pos_ in {"NOUN", "PROPN"} for token in span) and entity_score < 0.65:
-        return None
-    if entity_score < 0.65 and any(token.ent_type_ in {"PER", "PERSON", "ORG", "LOC", "GPE"} for token in span):
+    if len(key) < 2:
         return None
 
-    # German singular forms for single nouns; keep natural inflection in phrases.
     label = surface
-    if len(span) == 1 and span[0].pos_ == "NOUN" and not any(c.isupper() for c in surface[1:]):
+    if len(span) == 1 and span[0].pos_ == "NOUN" and not surface.isupper():
         label = span[0].lemma_ or surface
     label = label[0].upper() + label[1:]
-    return key, label, False
+    return key, label
+
+
+def merge_similar_medical_topics(terms: dict, encoder) -> list[dict]:
+    """Group near-equivalent phrases conservatively using learned embeddings.
+
+    Each term contains its observed labels, NER categories and project scores.
+    Complete-link matching prevents chains of merely related concepts.
+    """
+    from difflib import SequenceMatcher
+
+    if not terms:
+        return []
+
+    def representative(term):
+        return min(term["labels"], key=lambda label: (-term["labels"][label], label))
+
+    keys = sorted(terms, key=lambda key: (-len(terms[key]["projects"]), key))
+    labels = [representative(terms[key]) for key in keys]
+    vectors = encoder.encode(
+        labels, batch_size=32, normalize_embeddings=True,
+        convert_to_numpy=True, show_progress_bar=False
+    )
+    # Keep numbered variants and stages distinct, including Roman numerals.
+    numbers = [tuple(re.findall(r"\d+|\b[IVXLCDM]+\b", label)) for label in labels]
+    categories = [terms[key]["categories"] for key in keys]
+    groups = []
+    for i, key in enumerate(keys):
+        similarities = vectors[:i] @ vectors[i]
+
+        def compatible(j):
+            if numbers[i] != numbers[j] or not categories[i].intersection(categories[j]):
+                return False
+            similarity = float(similarities[j])
+            if similarity >= TOPIC_MERGE_SIMILARITY:
+                return True
+            # A second, stricter spelling-variant check also requires strong
+            # semantic agreement. Short abbreviations use semantic evidence only.
+            return (
+                min(len(key), len(keys[j])) >= 8
+                and similarity >= 0.90
+                and SequenceMatcher(None, key, keys[j]).ratio() >= 0.94
+            )
+
+        for group in groups:
+            if all(compatible(j) for j in group):
+                group.append(i)
+                break
+        else:
+            groups.append([i])
+
+    merged = []
+    for group in groups:
+        combined = {"labels": {}, "projects": {}}
+        for i in group:
+            term = terms[keys[i]]
+            for label, count in term["labels"].items():
+                combined["labels"][label] = combined["labels"].get(label, 0) + count
+            for project, score in term["projects"].items():
+                combined["projects"][project] = max(score, combined["projects"].get(project, 0.0))
+        merged.append({
+            "label": representative(combined),
+            "projects": combined["projects"],
+            "variants": sorted(combined["labels"]),
+        })
+    return merged
 
 
 def medical_topic_frequencies(projects: pd.DataFrame, nlp, medical_ner, encoder) -> pd.DataFrame:
-    """Extract and rank medical topics, counting each concept once per project."""
+    """Discover medical entities and rank them by project frequency and relevance."""
+    import math
+
     columns = [PROJECT_ID_COLUMN, "Project Title", "Project Description"]
     missing = [column for column in columns if column not in projects.columns]
     if missing:
         raise ValueError(f"Missing columns: {', '.join(missing)}")
 
-    aliases = {
-        topic_key(variant): canonical
-        for canonical, variants in TOPIC_ALIASES.items()
-        for variant in (canonical, *variants)
-    }
-    # Repeated exports of the same project must not inflate topic frequencies.
+    # Count distinct projects rather than repeated words or repeated exports.
     records = {}
     for index, (acronym, title, description) in enumerate(
         projects[columns].fillna("").astype(str).itertuples(index=False, name=None)
@@ -253,114 +245,83 @@ def medical_topic_frequencies(projects: pd.DataFrame, nlp, medical_ner, encoder)
         for is_title, value in ((True, title), (False, description)):
             value = " ".join(value.split())
             if value:
-                records[(identity, is_title, value)] = acronym.strip()
+                records[(identity, is_title, value)] = None
 
-    empty = pd.DataFrame(columns=["Term", "Projects", "Mean relevance", "Weight"])
+    empty = pd.DataFrame(columns=["Term", "Projects", "Mean relevance", "Weight", "Variants"])
     if not records:
         return empty
 
     texts = [record[2] for record in records]
-    LOGGER.info("Extracting medical topics from %d text fields", len(texts))
+    LOGGER.info("Extracting medical entities from %d text fields", len(texts))
     candidates = []
-    # NER provides domain-specific evidence; noun phrases cover additional research
-    # themes such as biomarkers and clinical endpoints.
     for record, doc, entities in zip(
         records, nlp.pipe(texts, batch_size=32), medical_ner(texts, batch_size=8)
     ):
         identity, is_title, _ = record
-        acronym = records[record]
-        found = {}
-
-        def add(span, confidence=0.0):
-            if span is None or not len(span):
-                return
-            candidate = topic_candidate(span, aliases, confidence)
-            if candidate is None:
-                return
-            key, label, known = candidate
-            if is_title and key == topic_key(acronym) and not known and confidence < 0.65:
-                return
-            context = span.sent.text
-            item = (identity, is_title, key, label, context, confidence, known)
-            # Retain the strongest medical evidence for this span and context.
-            slot = (key, context)
-            if slot not in found or confidence > found[slot][5]:
-                found[slot] = item
-
         for entity in entities:
-            if entity.get("entity_group") not in {"PROBLEM", "TEST", "TREATMENT"}:
-                continue
-            if float(entity["score"]) < 0.60:
+            confidence = float(entity["score"])
+            if confidence < TOPIC_MIN_NER_CONFIDENCE:
                 continue
             span = doc.char_span(entity["start"], entity["end"], alignment_mode="expand")
-            add(span, float(entity["score"]))
-
-        for token in doc:
-            if token.pos_ not in {"NOUN", "PROPN"}:
+            candidate = topic_candidate(span) if span is not None else None
+            if candidate is None:
                 continue
-            # Keep adjective+noun and compound noun phrases together.
-            start = token.i
-            while start > token.sent.start and token.i - start < 3:
-                previous = doc[start - 1]
-                if previous.pos_ not in {"ADJ", "NOUN", "PROPN"} or previous.is_stop:
-                    break
-                if topic_key(previous.lemma_) in TOPIC_STOP_WORDS:
-                    break
-                start -= 1
-            add(doc[start:token.i + 1])
-        candidates.extend(found.values())
+            key, label = candidate
+            candidates.append((
+                identity, is_title, key, label, span.sent.text,
+                confidence, entity["entity_group"]
+            ))
 
     if not candidates:
         return empty
 
-    # KeyBERT-style semantic ranking with a medical-vs-generic relevance check.
-    # Embeddings are computed locally, once per distinct phrase/context.
+    # Relevance is measured against the actual sentence, not example topics.
     unique_texts = list(dict.fromkeys(
-        [*TOPIC_MEDICAL_EXAMPLES, *TOPIC_GENERIC_EXAMPLES,
-         *(item[3] for item in candidates), *(item[4] for item in candidates)]
+        text for item in candidates for text in (item[3], item[4])
     ))
     vectors = dict(zip(unique_texts, encoder.encode(
         unique_texts, batch_size=32, normalize_embeddings=True,
         convert_to_numpy=True, show_progress_bar=False
     )))
 
-    by_project = {}
-    for identity, is_title, key, label, context, confidence, known in candidates:
-        vector = vectors[label]
-        medical = max(float(vector @ vectors[anchor]) for anchor in TOPIC_MEDICAL_EXAMPLES)
-        generic = max(float(vector @ vectors[anchor]) for anchor in TOPIC_GENERIC_EXAMPLES)
-        relevance = max(0.0, float(vector @ vectors[context]))
+    terms = {}
+    for identity, is_title, key, label, context, confidence, category in candidates:
+        relevance = max(0.0, min(1.0, float(vectors[label] @ vectors[context])))
+        score = min(1.0, 0.65 * confidence + 0.35 * relevance + (0.10 if is_title else 0.0))
+        term = terms.setdefault(key, {"labels": {}, "projects": {}, "categories": set()})
+        # The displayed label is based on actual observed variants.
+        term["labels"][label] = term["labels"].get(label, 0) + 1
+        term["projects"][identity] = max(score, term["projects"].get(identity, 0.0))
+        term["categories"].add(category)
 
-        # Conservative heuristic for non-NER terms; thresholds can be tuned.
-        if not known and confidence < 0.65:
-            if medical < 0.30 or medical < generic + 0.04 or relevance < 0.20:
-                continue
-        medical_evidence = max(medical, confidence, 0.80 if known else 0.0)
-        score = 0.65 * relevance + 0.35 * medical_evidence + (0.15 if is_title else 0.0)
-        terms = by_project.setdefault(identity, {})
-        if key not in terms or score > terms[key][1]:
-            terms[key] = (label, score)
+    # Merge spelling/synonym variants before counting or limiting project topics.
+    merged = merge_similar_medical_topics(terms, encoder)
+    project_topics = {}
+    for i, term in enumerate(merged):
+        for identity, score in term["projects"].items():
+            project_topics.setdefault(identity, []).append((i, score))
 
-    # Count document frequency rather than raw word frequency and limit each
-    # project's influence, regardless of the length of its description.
-    totals = {}
-    for terms in by_project.values():
-        ranked = sorted(terms.items(), key=lambda item: (-item[1][1], item[0]))
-        for key, (label, score) in ranked[:TOPIC_MAX_PER_PROJECT]:
-            entry = totals.setdefault(key, {"labels": {}, "count": 0, "score": 0.0})
-            entry["labels"][label] = entry["labels"].get(label, 0) + 1
-            entry["count"] += 1
-            entry["score"] += score
+    # Limit the contribution of any one project to its highest-ranked concepts.
+    selected = {}
+    for identity, items in project_topics.items():
+        for i, score in sorted(items, key=lambda item: (-item[1], item[0]))[:TOPIC_MAX_PER_PROJECT]:
+            selected.setdefault(i, []).append(score)
 
+    project_count = len({record[0] for record in records})
     rows = []
-    for entry in totals.values():
-        count = entry["count"]
-        mean = entry["score"] / count
-        label = sorted(entry["labels"], key=lambda label: (-entry["labels"][label], label))[0]
-        rows.append((label, count, mean, count * (0.65 + 0.35 * mean)))
+    for i, scores in selected.items():
+        term = merged[i]
+        count = len(scores)
+        mean = sum(scores) / count
+        # A corpus-derived IDF factor mildly downweights ubiquitous terms.
+        # Frequency remains the main driver of the displayed word size.
+        specificity = math.log1p(project_count / count) / math.log1p(project_count)
+        weight = count * (0.65 + 0.35 * mean) * (0.75 + 0.25 * specificity)
+        rows.append((term["label"], count, mean, weight, " | ".join(term["variants"])))
 
-    result = pd.DataFrame(rows, columns=empty.columns)
-    return result.sort_values(["Weight", "Projects", "Term"], ascending=[False, False, True])
+    return pd.DataFrame(rows, columns=empty.columns).sort_values(
+        ["Weight", "Projects", "Term"], ascending=[False, False, True]
+    )
 
 
 def plot_medical_topic_wordcloud(projects: pd.DataFrame, output_dir: Path) -> Path | None:
@@ -368,7 +329,7 @@ def plot_medical_topic_wordcloud(projects: pd.DataFrame, output_dir: Path) -> Pa
     try:
         import spacy
         from sentence_transformers import SentenceTransformer
-        from transformers import pipeline
+        from transformers import AutoModelForTokenClassification, AutoTokenizer, TokenClassificationPipeline
         from wordcloud import WordCloud
     except ImportError as error:
         LOGGER.warning(
@@ -380,9 +341,23 @@ def plot_medical_topic_wordcloud(projects: pd.DataFrame, output_dir: Path) -> Pa
 
     try:
         nlp = spacy.load(TOPIC_SPACY_MODEL)
-        medical_ner = pipeline(
-            "token-classification", model=TOPIC_NER_MODEL, tokenizer=TOPIC_NER_MODEL,
-            aggregation_strategy="simple", stride=32, device=-1, trust_remote_code=False
+        # The model uses BIOES tags. Treat S as a new entity and E as its
+        # continuation so that multiword entities are not split at the last word.
+        class MedicalEntityPipeline(TokenClassificationPipeline):
+            def get_tag(self, entity_name):
+                prefix, separator, label = entity_name.partition("-")
+                if separator and prefix in {"B", "I", "E", "S"}:
+                    return ("B" if prefix in {"B", "S"} else "I"), label
+                return super().get_tag(entity_name)
+
+        medical_ner = MedicalEntityPipeline(
+            model=AutoModelForTokenClassification.from_pretrained(
+                TOPIC_NER_MODEL, trust_remote_code=False
+            ),
+            tokenizer=AutoTokenizer.from_pretrained(
+                TOPIC_NER_MODEL, use_fast=True, trust_remote_code=False
+            ),
+            aggregation_strategy="first", stride=32, device=-1
         )
         encoder = SentenceTransformer(TOPIC_EMBEDDING_MODEL, trust_remote_code=False)
     except (OSError, ImportError) as error:
@@ -394,9 +369,7 @@ def plot_medical_topic_wordcloud(projects: pd.DataFrame, output_dir: Path) -> Pa
         LOGGER.warning("Skipping visualization 00: no medical topics passed the filters.")
         return None
 
-    # Prefer recurring themes when they exist; retain singletons for small datasets.
-    if len(projects) >= 10 and (topics["Projects"] >= 2).any():
-        topics = topics.loc[topics["Projects"] >= 2]
+    # Rank all automatically discovered topics; rare medical topics remain eligible.
     topics = topics.head(TOPIC_MAX_WORDS)
     frequencies = dict(zip(topics["Term"], topics["Weight"]))
 
