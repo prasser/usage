@@ -1,0 +1,13 @@
+# Excel import and visualization
+pandas>=2.0,<3
+openpyxl>=3.1,<4
+matplotlib>=3.7,<4
+
+# Medical topic word cloud (visualization 00)
+spacy>=3.8,<3.9
+de-core-news-sm @ https://github.com/explosion/spacy-models/releases/download/de_core_news_sm-3.8.0/de_core_news_sm-3.8.0-py3-none-any.whl
+torch>=2.6
+transformers>=4.46,<5
+sentence-transformers>=3.3,<6
+sentencepiece>=0.2,<1
+wordcloud>=1.9,<2
