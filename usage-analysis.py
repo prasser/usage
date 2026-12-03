@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import re
 from pathlib import Path
 from typing import Sequence
 
@@ -372,6 +373,124 @@ def plot_data_services_per_quarter_by_type(projects: pd.DataFrame, output_dir: P
 
 
 # -----------------------------------------------------------------------------
+# 05 + 06 | Unique people per registration quarter
+# -----------------------------------------------------------------------------
+
+
+def extract_email_addresses(value: object) -> set[str]:
+    """Extract unique, case-insensitive addresses from a PI or team cell."""
+    if pd.isna(value):
+        return set()
+    addresses = set()
+    for entry in str(value).split("|"):
+        # Prefer the address in angle brackets to the display name.
+        bracketed = re.findall(r"<([^<>]+)>", entry)
+        candidates = bracketed or [entry]
+        for candidate in candidates:
+            addresses.update(
+                email.casefold()
+                for email in re.findall(
+                    r"[\w.!#$%&'*+/=?^{}~-]+@[\w.-]+\.[A-Za-z]{2,}", candidate
+                )
+            )
+    return addresses
+
+
+def count_unique_people_per_quarter(
+    projects: pd.DataFrame, selection: pd.Series
+) -> pd.DataFrame:
+    """Count unique people within each registration quarter and selected cohort."""
+    pi_column = "Principal Investigator"
+    team_column = "Project Team"
+    required = [REGISTRATION_COLUMN, pi_column, team_column]
+    missing = [column for column in required if column not in projects.columns]
+    if missing:
+        raise ValueError(f"Missing columns: {', '.join(missing)}")
+
+    data = projects[required].copy()
+    data[REGISTRATION_COLUMN] = pd.to_datetime(
+        data[REGISTRATION_COLUMN], format="mixed", dayfirst=True, errors="coerce"
+    )
+    data["Quarter"] = data[REGISTRATION_COLUMN].dt.to_period("Q")
+    valid_dates = data["Quarter"].notna()
+    if not valid_dates.all():
+        LOGGER.warning("Skipping %d row(s) with invalid registration dates", (~valid_dates).sum())
+    if not valid_dates.any():
+        raise ValueError("No valid registration dates found.")
+
+    # Use the same timeline for both cohorts, including quarters with no matches.
+    all_quarters = pd.period_range(
+        data["Quarter"].min(), data["Quarter"].max(), freq="Q", name="Quarter"
+    )
+    counts = pd.DataFrame(
+        0, index=all_quarters, columns=["PIs", "Team Members", "PIs + Team Members"], dtype=int
+    )
+    selected = data.loc[valid_dates & selection.fillna(False)]
+
+    for quarter, group in selected.groupby("Quarter"):
+        pis = {email for cell in group[pi_column] for email in extract_email_addresses(cell)}
+        team = {email for cell in group[team_column] for email in extract_email_addresses(cell)}
+        counts.loc[quarter] = [len(pis), len(team), len(pis | team)]
+
+    return counts
+
+
+def plot_unique_people_per_quarter(
+    counts: pd.DataFrame, output_dir: Path, cohort: str, filename: str
+) -> Path:
+    """Plot the three unique-person counts as grouped bars."""
+    LOGGER.info("Unique people per registration quarter (%s):\n%s", cohort, counts.to_string())
+    labels = [f"{quarter.year} Q{quarter.quarter}" for quarter in counts.index]
+    positions = list(range(len(labels)))
+    figure_width = max(10, min(30, 2.5 + 1.05 * len(counts)))
+    fig, ax = plt.subplots(figsize=(figure_width, 5))
+
+    width = 0.25
+    for index, role in enumerate(counts.columns):
+        offset = (index - (len(counts.columns) - 1) / 2) * width
+        values = counts[role].to_numpy()
+        bars = ax.bar(
+            [position + offset for position in positions], values, width=width, label=role
+        )
+        ax.bar_label(
+            bars, labels=[str(value) if value else "" for value in values], padding=3, fontsize=9
+        )
+
+    ax.set_title(f"Unique People per Registration Quarter ({cohort})", loc="left", fontweight="bold")
+    ax.set_xlabel("Registration quarter")
+    ax.set_ylabel("Distinct people")
+    ax.set_xticks(positions, labels)
+    ax.yaxis.set_major_locator(MaxNLocator(integer=True))
+    ax.set_ylim(0, max(1, counts.to_numpy().max() * 1.18))
+    ax.set_axisbelow(True)
+    ax.grid(axis="y", alpha=0.25)
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+    ax.legend(loc="upper left", bbox_to_anchor=(1.01, 1), frameon=False)
+    plt.setp(ax.get_xticklabels(), rotation=45, ha="right")
+
+    return save_figure(fig, output_dir, filename)
+
+
+def plot_unique_people_per_quarter_all(projects: pd.DataFrame, output_dir: Path) -> Path:
+    """Include all projects with at least one request, regardless of status or origin."""
+    selection = pd.to_numeric(projects["Total Requests"], errors="coerce").gt(0)
+    counts = count_unique_people_per_quarter(projects, selection)
+    return plot_unique_people_per_quarter(
+        counts, output_dir, "All", "05_unique_people_per_quarter_all.png"
+    )
+
+
+def plot_unique_people_per_quarter_completed(projects: pd.DataFrame, output_dir: Path) -> Path:
+    """Include completed projects, regardless of request count or origin."""
+    selection = projects["Project Status"].astype("string").str.strip().str.casefold().eq("completed")
+    counts = count_unique_people_per_quarter(projects, selection)
+    return plot_unique_people_per_quarter(
+        counts, output_dir, "Completed", "06_unique_people_per_quarter_completed.png"
+    )
+
+
+# -----------------------------------------------------------------------------
 # Execution
 # -----------------------------------------------------------------------------
 
@@ -407,6 +526,8 @@ def main() -> None:
         plot_registered_projects_per_quarter_by_origin,
         plot_data_services_per_quarter,
         plot_data_services_per_quarter_by_type,
+        plot_unique_people_per_quarter_all,
+        plot_unique_people_per_quarter_completed,
     ]
 
     for visualize in visualizations:
