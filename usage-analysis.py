@@ -27,8 +27,8 @@ from matplotlib.ticker import MaxNLocator
 # Configuration
 # -----------------------------------------------------------------------------
 
-DEFAULT_INPUT_FILE = Path("C:\\Users\\prasserf\\OneDrive - Charité - Universitätsmedizin Berlin\\Projekte\\HiGHmed\\MeDIC\\Strategie\\Nutzung\\data_enablement_activity_report_2026-12-03.xlsx")
-DEFAULT_OUTPUT_DIR = Path("C:\\Users\\prasserf\\OneDrive - Charité - Universitätsmedizin Berlin\\Projekte\\HiGHmed\\MeDIC\\Strategie\\Nutzung\\usage")
+DEFAULT_INPUT_FILE = Path("C:\\Users\\prasserf\\git\\usage\\data_enablement_activity_report_2026-12-03.xlsx")
+DEFAULT_OUTPUT_DIR = Path("C:\\Users\\prasserf\\git\\usage\\output")
 FIGURE_DPI = 300
 
 PROJECT_ID_COLUMN = "Project Acronym"
