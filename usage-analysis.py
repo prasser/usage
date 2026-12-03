@@ -795,24 +795,6 @@ def plot_unique_people_per_quarter_completed(projects: pd.DataFrame, output_dir:
 # -----------------------------------------------------------------------------
 
 
-def resolve_lifecycle_as_of(input_files: Sequence[Path], override: pd.Timestamp | None = None) -> pd.Timestamp:
-    """Use the explicit date, the latest dated export, or today's date."""
-    if override is not None:
-        return pd.Timestamp(override).normalize()
-
-    dates = []
-    for path in input_files:
-        for match in re.findall(r"(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)", path.stem):
-            value = pd.to_datetime(match, format="%Y-%m-%d", errors="coerce")
-            if pd.notna(value):
-                dates.append(value)
-    if dates:
-        return max(dates).normalize()
-
-    LOGGER.warning("No export date in input filenames; using today as the lifecycle reference date")
-    return pd.Timestamp.today().normalize()
-
-
 def prepare_lifecycle_projects(projects: pd.DataFrame) -> pd.DataFrame:
     """Prepare one snapshot record per project, with normalized dates and status."""
     columns = [PROJECT_ID_COLUMN, REGISTRATION_COLUMN, "First Received", "Last Activity",
@@ -1010,12 +992,6 @@ def parse_args() -> argparse.Namespace:
         default=DEFAULT_OUTPUT_DIR,
         help="Directory for PNG files (default: output)",
     )
-    parser.add_argument(
-        "--as-of",
-        type=lambda value: pd.to_datetime(value, format="%Y-%m-%d", errors="raise"),
-        default=None,
-        help="Reference date for staleness (YYYY-MM-DD; default: export date or today)",
-    )
     return parser.parse_args()
 
 
@@ -1026,7 +1002,7 @@ def main() -> None:
     # Read each input file once and share the data across visualizations.
     projects = load_projects(args.input_files)
 
-    as_of = resolve_lifecycle_as_of(args.input_files, args.as_of)
+    as_of = pd.Timestamp.today().normalize()
 
     # Register additional visualization functions here.
     visualizations = [
