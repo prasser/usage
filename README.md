@@ -76,13 +76,13 @@ or completion.
 | 00 | `00_medical_topic_wordcloud.png` | Automatically extracted medical topics from project titles and descriptions; similar terms are grouped and weighted by project frequency and relevance. |
 | 01 | `01_registered_projects_per_quarter.png` | Number of distinct registered projects per quarter. |
 | 02 | `02_registered_projects_per_quarter_by_origin.png` | Distinct registered projects per quarter, shown as All, Local and External (Extern in German; source Origin = FDPG). |
-| 03 | `03_data_services_per_quarter.png` | Total number of data services across all five service types per quarter. |
-| 04 | `04_data_services_per_quarter_by_type.png` | Data service counts per quarter, split into Feasibility, Delivery, Re-Ident, Onboarding and Separation. |
+| 03 | `03_data_services_per_quarter.png` | Total service counts across all five service types per quarter (German label: Serviceleistungen). |
+| 04 | `04_data_services_per_quarter_by_type.png` | Service counts per quarter, split into Feasibility, Delivery, Re-Ident, Onboarding and Separation (German label: Serviceleistungen). |
 | 05 | `05_unique_people_per_quarter_all.png` | Unique PIs, team members and their union per quarter for projects with `Total Requests > 0`. |
 | 06 | `06_unique_people_per_quarter_completed.png` | Unique PIs, team members and their union per quarter for completed projects, regardless of request count. |
 | 07 | `07_project_status_per_quarter.png` | Current status of projects with requests, grouped into Completed, Ghost (Awaiting request), Stale (last activity more than three calendar months ago, excluding Completed and Ghost) and Ongoing (other known statuses not classified as Stale). |
 | 08 | `08_completed_project_duration_per_quarter.png` | Boxplots of elapsed days from First Received to Last Activity for completed projects with requests; median labels and sample sizes, no individual points, display capped at 730 days. |
-| 09 | `09_overview_summary.png` | Summary of metrics from figures 01–08: totals and averages overall, through 2025 and for 2026, plus changes in averages. |
+| 09 | `09_overview_summary.png` | Compact table without surrounding legends: totals and explicitly labeled quarterly averages overall, through 2025 and for 2026, plus trends; duration averages per project. |
 | 10 | `10_unique_email_domains.png` | Overall percentage distribution of globally unique PI and team email addresses: @charite.de, @bih-charite.de and Other. Includes all projects, regardless of status, requests or registration date. |
 
 Project counts use distinct project acronyms within each quarter. People counts
@@ -98,6 +98,8 @@ Recent registration cohorts may be biased toward shorter durations.
 
 Figure 09 aligns count metrics to the observed registration-quarter span, includes
 zero quarters, and averages duration per completed project (sum in project-days).
+The table labels quarterly averages in the column headers and identifies the
+duration row's per-project average separately.
 People totals sum quarterly distinct counts, not period-wide unique individuals.
 The trend compares 2026 with the period through 2025; incomplete recent quarters
 are not annualized. Color indicates a directional preference, not proven quality
