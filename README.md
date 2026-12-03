@@ -1,158 +1,165 @@
 # Usage analysis
 
-Generate PNG visualizations and a PowerPoint report from project Excel exports,
-including registered projects, data services, unique people and medical research topics.
+Analyze project Excel exports and generate a PowerPoint report on research
+activity, service usage, project participants, project status and medical
+research topics.
+
+The analysis runs locally. Results are saved as individual PNG graphics and
+combined into a presentation using the supplied PowerPoint template.
 
 ## Installation
 
-Python 3.11 or 3.12 is recommended. Run the following commands in the repository
-directory. Using a virtual environment is recommended.
+Python 3.11 or 3.12 is recommended. In the repository directory, create a
+virtual environment and install the dependencies.
 
-### Windows (PowerShell)
+**Windows (PowerShell)**
 
 ```powershell
 py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install --upgrade pip
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-### Linux / macOS
+**Linux / macOS**
 
 ```bash
 python3 -m venv .venv
-.venv/bin/python -m pip install --upgrade pip
 .venv/bin/python -m pip install -r requirements.txt
 ```
 
-If you already have a suitable Python environment, the installation command is
-simply:
+If you already have a Python environment, run:
 
 ```bash
 python -m pip install -r requirements.txt
 ```
 
-The requirements file includes the German spaCy language model
-`de_core_news_sm`, so no separate spaCy model installation is necessary.
-
-The first run of visualization 00 also downloads these models from Hugging Face:
+The medical topic analysis uses the German spaCy language model included in the
+requirements and two models downloaded from Hugging Face on first use:
 
 - [HUMADEX/german_medical_ner](https://huggingface.co/HUMADEX/german_medical_ner)
 - [paraphrase-multilingual-MiniLM-L12-v2](https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2)
 
-Internet access and sufficient disk space for PyTorch and the model cache are
-required during setup. The models are cached locally and process the project
-texts locally; no external inference API or API key is required. A GPU is not
-required. Do not commit the virtual environment or model cache.
+The models are cached locally. No GPU or API key is required. Allow sufficient
+disk space for the dependencies and models.
 
 ## Running the analysis
 
-With the virtual environment created above, use
-`.\.venv\Scripts\python.exe` on Windows or `.venv/bin/python` on Linux/macOS
-instead of `python` in the following examples.
+To analyze a project export:
 
 ```bash
 python usage-analysis.py projects.xlsx --output-dir output
 ```
 
-Multiple Excel exports can also be supplied:
+Multiple Excel exports can be combined in one analysis:
 
 ```bash
 python usage-analysis.py projects_1.xlsx projects_2.xlsx --output-dir output
 ```
 
-Without arguments, the script uses the paths configured in
-`DEFAULT_INPUT_FILE` and `DEFAULT_OUTPUT_DIR`. These are machine-specific;
-pass explicit paths when running on another computer.
+When using the virtual environment above, replace `python` with
+`.\.venv\Scripts\python.exe` on Windows or `.venv/bin/python` on Linux/macOS.
 
-## Visualizations
+The script reads the first worksheet of each Excel file. Without command-line
+arguments, it uses the machine-specific paths configured in
+`DEFAULT_INPUT_FILE` and `DEFAULT_OUTPUT_DIR` in `usage-analysis.py`.
 
-The script generates individual PNG files and a consolidated PowerPoint report.
-All quarterly figures group projects by
-their registration date (`Registered`), not by the date of service delivery
-or completion.
+### Language
 
-| No. | PNG file | Description |
+The report is generated in German by default. Change the following setting in
+`usage-analysis.py` to generate an English report instead:
+
+```python
+Lan = "DE"  # DE or EN
+```
+
+This changes titles, labels and number formatting without affecting the
+underlying calculations. Medical topic terms retain their original language.
+
+## Results
+
+The output directory contains up to eleven PNG graphics (300 DPI) and a
+PowerPoint presentation named `report.pptx`.
+
+| No. | Visualization | Description |
 | --- | --- | --- |
-| 00 | `00_medical_topic_wordcloud.png` | Automatically extracted medical topics from project titles and descriptions; similar terms are grouped and weighted by project frequency and relevance. |
+| 00 | `00_medical_topic_wordcloud.png` | Medical research topics extracted from project titles and descriptions. |
 | 01 | `01_registered_projects_per_quarter.png` | Number of distinct registered projects per quarter. |
-| 02 | `02_registered_projects_per_quarter_by_origin.png` | Distinct registered projects per quarter, shown as All, Local and External (Extern in German; source Origin = FDPG). |
-| 03 | `03_data_services_per_quarter.png` | Total service counts across all five service types per quarter (German label: Serviceleistungen). |
-| 04 | `04_data_services_per_quarter_by_type.png` | Service counts per quarter, split into Feasibility, Delivery, Re-Ident, Onboarding and Separation (German labels: Serviceleistungen; Separation = Eigener Datenbereich). |
-| 05 | `05_unique_people_per_quarter_all.png` | Unique PIs, team members and their union per quarter for projects with `Total Requests > 0`. |
-| 06 | `06_unique_people_per_quarter_completed.png` | Unique PIs, team members and their union per quarter for completed projects, regardless of request count. |
-| 07 | `07_project_status_per_quarter.png` | Current project status: Completed, Stale and Ongoing require `Total Requests > 0`; Ghost (Awaiting request; German label: Input ausstehend) includes projects regardless of request count. Stale means last activity more than three calendar months ago, excluding Completed and Ghost; Ongoing covers other known statuses not classified as Stale. |
-| 08 | `08_completed_project_duration_per_quarter.png` | Boxplots of elapsed days from First Received to Last Activity for completed projects with requests; median labels and sample sizes, no individual points, display capped at 730 days. |
-| 09 | `09_overview_summary.png` | Compact table without surrounding legends: totals and explicitly labeled quarterly averages overall, through 2025 and for 2026, plus trends; duration averages per project. |
-| 10 | `10_unique_email_domains.png` | Overall percentage distribution of globally unique PI and team email addresses: @charite.de, @bih-charite.de and Other. Includes all projects, regardless of status, requests or registration date. |
+| 02 | `02_registered_projects_per_quarter_by_origin.png` | Registered projects by origin: All, Local and External (FDPG). |
+| 03 | `03_data_services_per_quarter.png` | Total number of service activities per quarter. |
+| 04 | `04_data_services_per_quarter_by_type.png` | Service activities by type: Feasibility, Delivery, Re-Ident, Onboarding and Separation (Eigener Datenbereich). |
+| 05 | `05_unique_people_per_quarter_all.png` | Unique principal investigators, team members and combined participants in projects with at least one request. |
+| 06 | `06_unique_people_per_quarter_completed.png` | Unique participants in completed projects, regardless of request count. |
+| 07 | `07_project_status_per_quarter.png` | Project status: Completed, Ghost (Input ausstehend), Stale and Ongoing. |
+| 08 | `08_completed_project_duration_per_quarter.png` | Distribution of completed-project durations in days, with median values and sample sizes. |
+| 09 | `09_overview_summary.png` | Totals, averages and trends overall, through 2025 and for 2026. |
+| 10 | `10_unique_email_domains.png` | Percentage of unique participant email addresses belonging to @charite.de, @bih-charite.de or other domains. |
 
-Project counts use distinct project acronyms within each quarter. People counts
-deduplicate email addresses within each quarter and are not cumulative.
-Service counts sum the supplied rows without deduplication.
+### Interpreting the results
 
-Figures 07 and 08 use the last loaded record per project acronym. Figure 07
-assesses staleness relative to today's date; missing or inconsistent activity
-dates for other known statuses with requests are counted as Ongoing with a warning.
-The Ghost category also includes projects without requests. Figure 09 uses the
-same status counts and service labels.
-Figure 08 uses Last Activity as a proxy for completion, excludes invalid durations,
-and retains all valid durations in its statistics despite the display limit.
-Recent registration cohorts may be biased toward shorter durations.
+**Time periods and counts.** Quarterly charts use the project registration date,
+not the date of service delivery or completion. Project and participant counts
+are deduplicated within each quarter. Participant counts use email addresses;
+the same person may appear in multiple quarters. Service counts are summed
+across the supplied rows without deduplication.
 
-Figure 09 aligns count metrics to the observed registration-quarter span, includes
-zero quarters, and averages duration per completed project (sum in project-days).
-The table labels quarterly averages in the column headers and identifies the
-duration row's per-project average separately.
-People totals sum quarterly distinct counts, not period-wide unique individuals.
-The trend compares 2026 with the period through 2025; incomplete recent quarters
-are not annualized. Color indicates a directional preference, not proven quality
-improvement; Ongoing is neutral. Missing periods or averages are shown as unavailable.
-The qualitative word cloud (00) is excluded from numerical summary.
+**Project status (07).** Completed, Stale and Ongoing include only projects with
+at least one request. Projects awaiting input are counted regardless of request
+count. Stale projects are neither completed nor awaiting input and have had no
+activity for more than three calendar months as of the day the analysis is run.
+Other known statuses with requests are classified as Ongoing if they are not
+Stale, including cases with missing or inconsistent activity dates.
 
-Figure 10 counts each email address once across both roles and all projects,
-case-insensitively. Domains are matched exactly; all other domains are grouped
-as Other (Andere in German). Percentages use the total unique email count as
-the denominator and are undefined when no valid addresses are available. The
-figure is a separate overall distribution, not part of the quarterly overview (09).
+**Project duration (08).** Duration is measured from the first request
+(`First Received`) to the last recorded activity (`Last Activity`), which is
+used as an approximation of completion. Only completed projects with requests
+and valid durations are included. The chart is limited to 730 days for
+readability, but longer durations remain in the statistics. For figures 07 and
+08, the last loaded record for each project acronym is used; supply overlapping
+exports oldest first.
 
-### PowerPoint report
+**Usage trends (09).** Count averages are calculated per quarter, including
+quarters with zero counts. Duration averages are calculated per completed
+project, and duration totals are expressed in project-days. The trend compares
+2026 averages with averages through 2025. Colors indicate a favorable or
+unfavorable direction, not a demonstrated change in quality. Recent quarters
+may be incomplete, and recent completed-project cohorts may favor shorter
+durations.
 
-After generating visualizations 00–10, the script writes `report.pptx` to the
-same output directory. It uses the repository's `template.pptx` without modifying
-that file. The template must contain one example slide with a title placeholder
-and a rectangle labeled `Image`. All PNGs are rendered at that rectangle's
-aspect ratio and 300 DPI. Each generated figure gets one slide, in numerical
-order, with its original chart title in the template title placeholder and a
-title-free image at exactly the example rectangle's position and dimensions.
-The existing master/layout, footer and slide numbering are retained. The
-standalone PNGs retain their chart titles. If visualization 00 is skipped, the
-report includes only successfully generated figures, never stale output files.
+**Email domains (10).** All PI and team email addresses are combined and
+deduplicated across all projects, regardless of status, request count or
+registration date. Domains are matched exactly, ignoring case. Percentages
+are based on the total number of unique valid email addresses.
 
-### Report language and readability
+## PowerPoint report
 
-Set the global `Lan` flag in `usage-analysis.py` to `"DE"` (default) or
-`"EN"` to localize generated chart titles, slide titles, axes, legends, summary
-labels, notes, date and number formatting. Input column names and calculation
-rules remain unchanged. Extracted medical topics retain their source language;
-template artwork and fixed branding are retained. Chart font sizes are adapted
-to the template image rectangle and the density of grouped charts.
+The supplied `template.pptx` determines the report design. Each generated
+graphic is placed on its own slide with the corresponding title, using the
+position and dimensions of the rectangle labeled `Image` on the example slide.
+The original template remains unchanged.
 
-### Maintaining visualizations
+To customize the report, adapt the template's slide design and image rectangle.
+The template must contain one example slide with a title placeholder and an
+image rectangle labeled `Image`.
 
-Whenever a visualization is added, removed or changed, update its README entry
-in the same change. Keep the output filenames, descriptions, filters and
-calculation rules consistent with the code. Keep individual visualizations
-PNG-only and include them in the final PowerPoint report.
-
-## Updating dependencies
-
-After pulling changes, rerun `python -m pip install -r requirements.txt`
-using the same Python environment that runs the script.
-
-The requirements file specifies compatible version ranges rather than an exact
-lockfile of all transitive dependencies.
+If no medical topic graphic can be generated, the presentation contains the
+remaining graphics.
 
 ## Data protection
 
-Keep source Excel exports and any sensitive output files local. They may
-contain personal data and confidential research information. Do not commit
-them to the repository.
+All project-data processing, statistical analysis, medical topic extraction,
+chart rendering and PowerPoint generation take place locally. No external AI
+inference service is used. Internet access is needed to install dependencies
+and download the models; the model libraries may also contact Hugging Face
+when checking cached files. The script does not enforce offline mode.
+
+Project exports and generated reports may contain personal or confidential
+research information. Store them securely and do not commit them to the
+repository.
+
+## Updating
+
+After updating the repository, refresh the dependencies in the Python
+environment used to run the analysis:
+
+```bash
+python -m pip install -r requirements.txt
+```
