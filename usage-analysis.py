@@ -152,7 +152,7 @@ def report_category(value: str) -> str:
         "Team Members": "Teammitglieder",
         "PIs + Team Members": "Projektleitung + Team",
         "Completed": "Abgeschlossen",
-        "Ghost": "Wartet auf Anfrage",
+        "Ghost": "Input ausstehend",
         "Stale": "Inaktiv (> 3 Monate)",
         "Ongoing": "In Bearbeitung",
     }
