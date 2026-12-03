@@ -77,10 +77,10 @@ or completion.
 | 01 | `01_registered_projects_per_quarter.png` | Number of distinct registered projects per quarter. |
 | 02 | `02_registered_projects_per_quarter_by_origin.png` | Distinct registered projects per quarter, shown as All, Local and External (Extern in German; source Origin = FDPG). |
 | 03 | `03_data_services_per_quarter.png` | Total service counts across all five service types per quarter (German label: Serviceleistungen). |
-| 04 | `04_data_services_per_quarter_by_type.png` | Service counts per quarter, split into Feasibility, Delivery, Re-Ident, Onboarding and Separation (German label: Serviceleistungen). |
+| 04 | `04_data_services_per_quarter_by_type.png` | Service counts per quarter, split into Feasibility, Delivery, Re-Ident, Onboarding and Separation (German labels: Serviceleistungen; Separation = Eigener Datenbereich). |
 | 05 | `05_unique_people_per_quarter_all.png` | Unique PIs, team members and their union per quarter for projects with `Total Requests > 0`. |
 | 06 | `06_unique_people_per_quarter_completed.png` | Unique PIs, team members and their union per quarter for completed projects, regardless of request count. |
-| 07 | `07_project_status_per_quarter.png` | Current status of projects with requests, grouped into Completed, Ghost (Awaiting request), Stale (last activity more than three calendar months ago, excluding Completed and Ghost) and Ongoing (other known statuses not classified as Stale). |
+| 07 | `07_project_status_per_quarter.png` | Current project status: Completed, Stale and Ongoing require `Total Requests > 0`; Ghost (Awaiting request) includes projects regardless of request count. Stale means last activity more than three calendar months ago, excluding Completed and Ghost; Ongoing covers other known statuses not classified as Stale. |
 | 08 | `08_completed_project_duration_per_quarter.png` | Boxplots of elapsed days from First Received to Last Activity for completed projects with requests; median labels and sample sizes, no individual points, display capped at 730 days. |
 | 09 | `09_overview_summary.png` | Compact table without surrounding legends: totals and explicitly labeled quarterly averages overall, through 2025 and for 2026, plus trends; duration averages per project. |
 | 10 | `10_unique_email_domains.png` | Overall percentage distribution of globally unique PI and team email addresses: @charite.de, @bih-charite.de and Other. Includes all projects, regardless of status, requests or registration date. |
@@ -91,7 +91,9 @@ Service counts sum the supplied rows without deduplication.
 
 Figures 07 and 08 use the last loaded record per project acronym. Figure 07
 assesses staleness relative to today's date; missing or inconsistent activity
-dates for other known statuses are counted as Ongoing with a warning.
+dates for other known statuses with requests are counted as Ongoing with a warning.
+The Ghost category also includes projects without requests. Figure 09 uses the
+same status counts and service labels.
 Figure 08 uses Last Activity as a proxy for completion, excludes invalid durations,
 and retains all valid durations in its statistics despite the display limit.
 Recent registration cohorts may be biased toward shorter durations.
