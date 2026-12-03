@@ -1,7 +1,7 @@
 # Usage analysis
 
-Generate PNG visualizations from project Excel exports, including registered
-projects, data services, unique people and medical research topics.
+Generate PNG visualizations and a PowerPoint report from project Excel exports,
+including registered projects, data services, unique people and medical research topics.
 
 ## Installation
 
@@ -66,7 +66,8 @@ pass explicit paths when running on another computer.
 
 ## Visualizations
 
-The script generates PNG files only. All quarterly figures group projects by
+The script generates individual PNG files and a consolidated PowerPoint report.
+All quarterly figures group projects by
 their registration date (`Registered`), not by the date of service delivery
 or completion.
 
@@ -102,11 +103,25 @@ are not annualized. Color indicates a directional preference, not proven quality
 improvement; Ongoing is neutral. Missing periods or averages are shown as unavailable.
 The qualitative word cloud (00) is excluded from numerical summary.
 
+### PowerPoint report
+
+After generating visualizations 00–09, the script writes `report.pptx` to the
+same output directory. It uses the repository's `template.pptx` without modifying
+that file. The template must contain one example slide with a title placeholder
+and a rectangle labeled `Image`. All PNGs are rendered at that rectangle's
+aspect ratio and 300 DPI. Each generated figure gets one slide, in numerical
+order, with its original chart title in the template title placeholder and a
+title-free image at exactly the example rectangle's position and dimensions.
+The existing master/layout, footer and slide numbering are retained. The
+standalone PNGs retain their chart titles. If visualization 00 is skipped, the
+report includes only successfully generated figures, never stale output files.
+
 ### Maintaining visualizations
 
 Whenever a visualization is added, removed or changed, update its README entry
 in the same change. Keep the output filenames, descriptions, filters and
-calculation rules consistent with the code. Keep visualizations PNG-only.
+calculation rules consistent with the code. Keep individual visualizations
+PNG-only and include them in the final PowerPoint report.
 
 ## Updating dependencies
 

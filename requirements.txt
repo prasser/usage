@@ -2,6 +2,7 @@
 pandas>=2.0,<3
 openpyxl>=3.1,<4
 matplotlib>=3.7,<4
+python-pptx>=1.0,<2
 
 # Medical topic word cloud (visualization 00)
 spacy>=3.8,<3.9

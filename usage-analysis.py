@@ -10,7 +10,10 @@ from __future__ import annotations
 import argparse
 import logging
 import re
-from functools import partial
+from copy import deepcopy
+from dataclasses import dataclass
+from functools import lru_cache, partial
+from io import BytesIO
 from pathlib import Path
 from typing import Sequence
 
@@ -23,6 +26,9 @@ import matplotlib.pyplot as plt
 import pandas as pd
 from matplotlib.figure import Figure
 from matplotlib.ticker import MaxNLocator
+from pptx import Presentation
+from pptx.enum.shapes import MSO_AUTO_SHAPE_TYPE, MSO_SHAPE_TYPE
+from pptx.enum.text import MSO_AUTO_SIZE
 
 
 # -----------------------------------------------------------------------------
@@ -31,7 +37,9 @@ from matplotlib.ticker import MaxNLocator
 
 DEFAULT_INPUT_FILE = Path("C:\\Users\\prasserf\\git\\usage\\data_enablement_activity_report_2026-12-03.xlsx")
 DEFAULT_OUTPUT_DIR = Path("C:\\Users\\prasserf\\git\\usage\\output")
+DEFAULT_TEMPLATE_FILE = Path(__file__).resolve().with_name("template.pptx")
 FIGURE_DPI = 300
+EMU_PER_INCH = 914400
 
 PROJECT_ID_COLUMN = "Project Acronym"
 REGISTRATION_COLUMN = "Registered"
@@ -76,19 +84,81 @@ def load_projects(file_paths: Sequence[Path]) -> pd.DataFrame:
 # -----------------------------------------------------------------------------
 
 
-def save_figure(fig: Figure, output_dir: Path, filename: str) -> Path:
-    """Save a figure as a PNG and release its resources."""
+@dataclass(frozen=True)
+class RenderedFigure:
+    """Standalone PNG, slide title and title-free PNG for the report."""
+    path: Path
+    title: str
+    report_png: bytes
+
+
+def report_image_placeholder(slide):
+    """Find the example image rectangle by its label in the template."""
+    markers = [
+        shape for shape in slide.shapes
+        if shape.shape_type == MSO_SHAPE_TYPE.AUTO_SHAPE
+        and shape.auto_shape_type == MSO_AUTO_SHAPE_TYPE.RECTANGLE
+        and shape.has_text_frame
+        and shape.text.strip().casefold() == "image"
+    ]
+    if len(markers) != 1:
+        raise ValueError("Template slide must contain exactly one rectangle labeled 'Image'.")
+    return markers[0]
+
+
+def open_report_template(template_file: Path):
+    """Load the one-slide template without changing its masters or layouts."""
+    if not template_file.is_file():
+        raise FileNotFoundError(f"PowerPoint template not found: {template_file}")
+    presentation = Presentation(str(template_file))
+    if len(presentation.slides) != 1 or presentation.slides[0].shapes.title is None:
+        raise ValueError("The PowerPoint template must have exactly one slide with a title placeholder.")
+    report_image_placeholder(presentation.slides[0])
+    return presentation
+
+
+@lru_cache(maxsize=1)
+def report_image_bounds(template_file: Path) -> tuple[int, int, int, int]:
+    """Read the exact image rectangle in PowerPoint EMUs."""
+    marker = report_image_placeholder(open_report_template(template_file).slides[0])
+    return tuple(int(value) for value in (marker.left, marker.top, marker.width, marker.height))
+
+
+def save_figure(fig: Figure, output_dir: Path, filename: str) -> RenderedFigure:
+    """Render to the template aspect ratio and retain a title-free report image."""
     output_path = output_dir / filename
 
     try:
         output_dir.mkdir(parents=True, exist_ok=True)
-        fig.tight_layout()
-        fig.savefig(output_path, dpi=FIGURE_DPI, bbox_inches="tight")
+        _, _, width, height = report_image_bounds(DEFAULT_TEMPLATE_FILE)
+        fig.set_size_inches(width / EMU_PER_INCH, height / EMU_PER_INCH)
+        titles = [
+            (ax, loc, ax.get_title(loc=loc))
+            for ax in fig.axes for loc in ("left", "center", "right")
+            if ax.get_title(loc=loc)
+        ]
+        title = titles[0][2] if titles else filename.removesuffix(".png").replace("_", " ")
+
+        # Do not use bbox_inches="tight": cropping changes the canvas ratio.
+        # Keep visible titles in standalone PNGs and move them into slide titles
+        # for the report, without writing any additional image files.
+        with plt.rc_context({"savefig.bbox": None}):
+            fig.tight_layout()
+            fig.savefig(output_path, dpi=FIGURE_DPI, metadata={"Title": title}, facecolor="white")
+
+            for ax, loc, _ in titles:
+                ax.set_title("", loc=loc)
+            fig.tight_layout()
+            buffer = BytesIO()
+            fig.savefig(
+                buffer, format="png", dpi=FIGURE_DPI,
+                metadata={"Title": title}, facecolor="white",
+            )
     finally:
         plt.close(fig)
 
     LOGGER.info("Saved %s", output_path)
-    return output_path
+    return RenderedFigure(output_path, title, buffer.getvalue())
 
 
 # -----------------------------------------------------------------------------
@@ -325,7 +395,7 @@ def medical_topic_frequencies(projects: pd.DataFrame, nlp, medical_ner, encoder)
     )
 
 
-def plot_medical_topic_wordcloud(projects: pd.DataFrame, output_dir: Path) -> Path | None:
+def plot_medical_topic_wordcloud(projects: pd.DataFrame, output_dir: Path) -> RenderedFigure | None:
     """Generate an aggregate German medical-topic word cloud (optional dependencies)."""
     try:
         import spacy
@@ -374,8 +444,10 @@ def plot_medical_topic_wordcloud(projects: pd.DataFrame, output_dir: Path) -> Pa
     topics = topics.head(TOPIC_MAX_WORDS)
     frequencies = dict(zip(topics["Term"], topics["Weight"]))
 
+    _, _, image_width, image_height = report_image_bounds(DEFAULT_TEMPLATE_FILE)
     cloud = WordCloud(
-        width=1800, height=1000, background_color="white", max_words=TOPIC_MAX_WORDS,
+        width=round(1000 * image_width / image_height), height=1000,
+        background_color="white", max_words=TOPIC_MAX_WORDS,
         random_state=42, collocations=False, prefer_horizontal=0.95,
         colormap="viridis", relative_scaling=0.6
     ).generate_from_frequencies(frequencies)
@@ -435,7 +507,7 @@ def count_registered_projects_per_quarter(projects: pd.DataFrame) -> pd.Series:
 
 def plot_registered_projects_per_quarter(
     projects: pd.DataFrame, output_dir: Path
-) -> Path:
+) -> RenderedFigure:
     """Create a bar chart of unique project registrations per quarter."""
     counts = count_registered_projects_per_quarter(projects)
     LOGGER.info("Distinct projects per quarter:\n%s", counts.to_string())
@@ -508,7 +580,7 @@ def count_registered_projects_per_quarter_by_origin(
 
 def plot_registered_projects_per_quarter_by_origin(
     projects: pd.DataFrame, output_dir: Path
-) -> Path:
+) -> RenderedFigure:
     """Create a grouped bar chart of project registrations by origin."""
     counts = count_registered_projects_per_quarter_by_origin(projects)
     LOGGER.info("Distinct projects per quarter by origin:\n%s", counts.to_string())
@@ -595,7 +667,7 @@ def sum_data_services_per_quarter(projects: pd.DataFrame) -> pd.DataFrame:
     return counts.reindex(all_quarters, fill_value=0)
 
 
-def plot_data_services_per_quarter(projects: pd.DataFrame, output_dir: Path) -> Path:
+def plot_data_services_per_quarter(projects: pd.DataFrame, output_dir: Path) -> RenderedFigure:
     """Plot the total number of data services per project registration quarter."""
     counts = sum_data_services_per_quarter(projects).sum(axis=1)
     LOGGER.info("Total data services per registration quarter:\n%s", counts.to_string())
@@ -626,7 +698,7 @@ def plot_data_services_per_quarter(projects: pd.DataFrame, output_dir: Path) -> 
 # -----------------------------------------------------------------------------
 
 
-def plot_data_services_per_quarter_by_type(projects: pd.DataFrame, output_dir: Path) -> Path:
+def plot_data_services_per_quarter_by_type(projects: pd.DataFrame, output_dir: Path) -> RenderedFigure:
     """Plot service totals by project registration quarter as grouped bars."""
     counts = sum_data_services_per_quarter(projects)
     LOGGER.info("Data services per registration quarter by type:\n%s", counts.to_string())
@@ -734,7 +806,7 @@ def count_unique_people_per_quarter(
 
 def plot_unique_people_per_quarter(
     counts: pd.DataFrame, output_dir: Path, cohort: str, filename: str
-) -> Path:
+) -> RenderedFigure:
     """Plot the three unique-person counts as grouped bars."""
     LOGGER.info("Unique people per registration quarter (%s):\n%s", cohort, counts.to_string())
     labels = [f"{quarter.year} Q{quarter.quarter}" for quarter in counts.index]
@@ -769,7 +841,7 @@ def plot_unique_people_per_quarter(
     return save_figure(fig, output_dir, filename)
 
 
-def plot_unique_people_per_quarter_all(projects: pd.DataFrame, output_dir: Path) -> Path:
+def plot_unique_people_per_quarter_all(projects: pd.DataFrame, output_dir: Path) -> RenderedFigure:
     """Include all projects with at least one request, regardless of status or origin."""
     selection = pd.to_numeric(projects["Total Requests"], errors="coerce").gt(0)
     counts = count_unique_people_per_quarter(projects, selection)
@@ -778,7 +850,7 @@ def plot_unique_people_per_quarter_all(projects: pd.DataFrame, output_dir: Path)
     )
 
 
-def plot_unique_people_per_quarter_completed(projects: pd.DataFrame, output_dir: Path) -> Path:
+def plot_unique_people_per_quarter_completed(projects: pd.DataFrame, output_dir: Path) -> RenderedFigure:
     """Include completed projects, regardless of request count or origin."""
     selection = projects["Project Status"].astype("string").str.strip().str.casefold().eq("completed")
     counts = count_unique_people_per_quarter(projects, selection)
@@ -873,7 +945,7 @@ def count_project_status_per_quarter(projects: pd.DataFrame, as_of: pd.Timestamp
 
 def plot_project_status_per_quarter(
     projects: pd.DataFrame, output_dir: Path, *, as_of: pd.Timestamp
-) -> Path:
+) -> RenderedFigure:
     """Plot current lifecycle categories by registration cohort, not historical status."""
     counts = count_project_status_per_quarter(projects, as_of)
     LOGGER.info("Project lifecycle per registration quarter (as of %s):\n%s", as_of.date(), counts.to_string())
@@ -920,7 +992,7 @@ def completed_project_durations_per_quarter(projects: pd.DataFrame) -> tuple[pd.
     return quarters, durations
 
 
-def plot_completed_project_duration_per_quarter(projects: pd.DataFrame, output_dir: Path) -> Path:
+def plot_completed_project_duration_per_quarter(projects: pd.DataFrame, output_dir: Path) -> RenderedFigure:
     """Show duration distributions as boxplots with median labels."""
 
     quarters, durations = completed_project_durations_per_quarter(projects)
@@ -1100,12 +1172,12 @@ def format_overview_value(value: float, *, average: bool = False) -> str:
 
 def plot_overview_summary(
     projects: pd.DataFrame, output_dir: Path, *, as_of: pd.Timestamp
-) -> Path:
+) -> RenderedFigure:
     """Create a PNG overview of the numeric metrics and their trends."""
     quarters, rows = build_overview_summary_rows(projects, as_of)
     headers = [
-        "Metric", "Sum\nAll", "Sum\n≤ 2025", "Sum\n2026",
-        "Avg\nAll", "Avg\n≤ 2025", "Avg\n2026", "Trend\n2026 vs ≤ 2025",
+        "Metric", "Sum All", "Sum ≤ 2025", "Sum 2026",
+        "Avg All", "Avg ≤ 2025", "Avg 2026", "2026 trend",
     ]
     cells = []
     for row in rows:
@@ -1136,10 +1208,10 @@ def plot_overview_summary(
     table = ax.table(
         cellText=cells, colLabels=headers, cellLoc="right", colLoc="center",
         colWidths=[0.30, 0.09, 0.09, 0.09, 0.09, 0.09, 0.09, 0.16],
-        bbox=[0, 0.14, 1, 0.80],
+        bbox=[0, 0.18, 1, 0.76],
     )
     table.auto_set_font_size(False)
-    table.set_fontsize(10)
+    table.set_fontsize(8.5)
 
     trend_colors = {
         "good": ("#E7F2E9", "#235E39"),
@@ -1185,10 +1257,77 @@ def plot_overview_summary(
     )
     ax.text(
         0, 0.015, notes, transform=ax.transAxes, ha="left", va="bottom",
-        fontsize=9, color="#526577", linespacing=1.5,
+        fontsize=7.5, color="#526577", linespacing=1.25,
     )
 
     return save_figure(fig, output_dir, "09_overview_summary.png")
+
+
+# -----------------------------------------------------------------------------
+# PowerPoint report
+# -----------------------------------------------------------------------------
+
+
+def create_powerpoint_report(figures: Sequence[RenderedFigure], output_dir: Path) -> Path:
+    """Duplicate the template slide and replace its Image rectangle on each slide."""
+    if not figures:
+        raise ValueError("No visualizations were generated.")
+
+    presentation = open_report_template(DEFAULT_TEMPLATE_FILE)
+    prototype = presentation.slides[0]
+    layout = prototype.slide_layout
+    prototype_shapes = [deepcopy(shape._element) for shape in prototype.shapes]
+    bounds = report_image_bounds(DEFAULT_TEMPLATE_FILE)
+
+    # This template contains only local shapes and inherited master/layout artwork.
+    # Reject unexpected slide-level relationship references rather than copying
+    # a shape whose image, chart or hyperlink relationship would be invalid.
+    rel_ns = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
+    if any(
+        name.startswith(rel_ns)
+        for element in prototype_shapes for node in element.iter() for name in node.attrib
+    ):
+        raise ValueError("Template slide shapes must not contain external slide relationships.")
+
+    for index, figure in enumerate(figures, start=1):
+        if index == 1:
+            slide = prototype
+        else:
+            slide = presentation.slides.add_slide(layout)
+            # Copy the actual example slide's shapes, including its title,
+            # footer and slide-number placeholders, preserving their styling.
+            for shape in list(slide.shapes):
+                shape._element.getparent().remove(shape._element)
+            for element in prototype_shapes:
+                slide.shapes._spTree.insert_element_before(deepcopy(element), "p:extLst")
+
+        title = slide.shapes.title
+        paragraph = title.text_frame.paragraphs[0]
+        if paragraph.runs:
+            paragraph.runs[0].text = figure.title
+            for run in paragraph.runs[1:]:
+                run.text = ""
+        else:
+            paragraph.add_run().text = figure.title
+        for paragraph in title.text_frame.paragraphs[1:]:
+            paragraph.clear()
+        title.text_frame.auto_size = MSO_AUTO_SIZE.TEXT_TO_FIT_SHAPE
+
+        for field in slide._element.xpath('.//a:fld[@type="slidenum"]/a:t'):
+            field.text = str(index)
+
+        marker = report_image_placeholder(slide)
+        # Exact rectangle bounds; no cropping or arbitrary offsets.
+        picture = slide.shapes.add_picture(BytesIO(figure.report_png), *bounds)
+        picture.name = figure.path.stem
+        marker._element.addprevious(picture._element)
+        marker._element.getparent().remove(marker._element)
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    output_path = output_dir / "report.pptx"
+    presentation.save(str(output_path))
+    LOGGER.info("Saved %s with %d slides", output_path, len(figures))
+    return output_path
 
 
 # -----------------------------------------------------------------------------
@@ -1237,8 +1376,16 @@ def main() -> None:
         partial(plot_overview_summary, as_of=as_of),
     ]
 
+    figures: list[RenderedFigure] = []
     for visualize in visualizations:
-        visualize(projects, args.output_dir)
+        figure = visualize(projects, args.output_dir)
+        if figure is not None:
+            figures.append(figure)
+
+    if len(figures) != len(visualizations):
+        LOGGER.warning("Only %d of %d visualizations were generated; report includes available results only",
+                       len(figures), len(visualizations))
+    create_powerpoint_report(figures, args.output_dir)
 
 
 if __name__ == "__main__":
