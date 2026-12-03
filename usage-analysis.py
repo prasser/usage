@@ -853,9 +853,10 @@ def count_project_status_per_quarter(projects: pd.DataFrame, as_of: pd.Timestamp
     first = data["First Received"]
     valid_activity = last.notna() & last.le(as_of.normalize()) & (first.isna() | last.ge(first))
     stale = other & valid_activity & last.lt(cutoff)
+    ongoing = other & ~stale
     unknown_activity = other & ~valid_activity
     if unknown_activity.any():
-        LOGGER.warning("Cannot assess staleness for %d project(s) with missing or inconsistent activity dates",
+        LOGGER.warning("Cannot assess staleness for %d project(s) with missing or inconsistent activity dates; counting as Ongoing",
                        unknown_activity.sum())
     inconsistent = completed & data["Open Requests"].gt(0)
     if inconsistent.any():
@@ -863,7 +864,12 @@ def count_project_status_per_quarter(projects: pd.DataFrame, as_of: pd.Timestamp
                        inconsistent.sum())
 
     counts = pd.DataFrame(index=quarters)
-    for label, selection in (("Completed", completed), ("Ghost", ghost), ("Stale", stale)):
+    for label, selection in (
+        ("Completed", completed),
+        ("Ghost", ghost),
+        ("Stale", stale),
+        ("Ongoing", ongoing),
+    ):
         counts[label] = data.loc[selection.fillna(False)].groupby("Quarter").size().reindex(quarters, fill_value=0)
     return counts
 
@@ -880,7 +886,7 @@ def plot_project_status_per_quarter(
     labels = [f"{quarter.year} Q{quarter.quarter}" for quarter in counts.index]
     positions = list(range(len(labels)))
     fig, ax = plt.subplots(figsize=(max(10, min(30, 2.5 + 1.05 * len(counts))), 5))
-    width = 0.25
+    width = 0.20
     for index, category in enumerate(counts.columns):
         offset = (index - (len(counts.columns) - 1) / 2) * width
         values = counts[category].to_numpy()
@@ -920,8 +926,7 @@ def completed_project_durations_per_quarter(projects: pd.DataFrame) -> tuple[pd.
 
 
 def plot_completed_project_duration_per_quarter(projects: pd.DataFrame, output_dir: Path) -> Path:
-    """Show duration distributions as boxplots with individual observations."""
-    import random
+    """Show duration distributions as boxplots with median labels."""
 
     quarters, durations = completed_project_durations_per_quarter(projects)
     groups = {quarter: group.to_list() for quarter, group in durations.groupby(level=0)}
@@ -930,6 +935,7 @@ def plot_completed_project_duration_per_quarter(projects: pd.DataFrame, output_d
     grouped = durations.groupby(level=0)
     stats["Projects"] = grouped.size().reindex(quarters, fill_value=0)
     stats["Median days"] = grouped.median().reindex(quarters)
+    stats["Mean days"] = grouped.mean().reindex(quarters)
     stats["Q1 days"] = grouped.quantile(0.25).reindex(quarters)
     stats["Q3 days"] = grouped.quantile(0.75).reindex(quarters)
     stats["Min days"] = grouped.min().reindex(quarters)
@@ -944,15 +950,21 @@ def plot_completed_project_duration_per_quarter(projects: pd.DataFrame, output_d
     fig, ax = plt.subplots(figsize=(max(10, min(30, 2.5 + 0.85 * len(quarters))), 5.5))
     nonempty = [(position, values) for position, values in zip(positions, samples) if values]
     if nonempty:
-        ax.boxplot([values for _, values in nonempty], positions=[position for position, _ in nonempty],
+        boxes = ax.boxplot([values for _, values in nonempty], positions=[position for position, _ in nonempty],
                    widths=0.5, manage_ticks=False, showfliers=False, patch_artist=True,
                    boxprops={"facecolor": "C0", "alpha": 0.20, "edgecolor": "C0"},
                    medianprops={"color": "C1", "linewidth": 2},
                    whiskerprops={"color": "C0"}, capprops={"color": "C0"})
-        rng = random.Random(42)
-        for position, values in nonempty:
-            offsets = [position + rng.uniform(-0.15, 0.15) for _ in values] if len(values) > 1 else [position]
-            ax.scatter(offsets, values, s=14, alpha=0.55, color="C0", zorder=3)
+        # Label the actual median above each upper whisker. If the boxplot
+        # extends beyond the visible range, keep the label at the top.
+        for index, (position, _) in enumerate(nonempty):
+            median = stats.loc[quarters[position], "Median days"]
+            whisker_top = max(boxes["whiskers"][2 * index + 1].get_ydata())
+            label_y = min(float(whisker_top) + 10, 705)
+            ax.text(
+                position, label_y, f"{median:g}",
+                ha="center", va="bottom", fontsize=9, fontweight="bold", color="C1",
+            )
     else:
         ax.text(0.5, 0.5, "No completed projects with valid duration", transform=ax.transAxes,
                 ha="center", va="center")
@@ -962,7 +974,8 @@ def plot_completed_project_duration_per_quarter(projects: pd.DataFrame, output_d
     ax.set_ylabel("First Received to Last Activity (days)")
     ax.set_xticks(positions, labels)
     ax.set_xlim(-0.5, len(quarters) - 0.5)
-    ax.set_ylim(bottom=0, top=max(1, durations.max() * 1.12) if not durations.empty else 1)
+    # Limit only the visible range, not the underlying duration statistics.
+    ax.set_ylim(0, 365 * 2)
     ax.yaxis.set_major_locator(MaxNLocator(integer=True))
     ax.set_axisbelow(True)
     ax.grid(axis="y", alpha=0.25)
