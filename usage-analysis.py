@@ -138,10 +138,11 @@ def tr(de: str, en: str) -> str:
 
 def report_category(value: str) -> str:
     """Translate presentation labels only; keep aggregation keys unchanged."""
+    if value == "FDPG":
+        return tr("Extern", "External")
     german = {
         "All": "Alle",
         "Local": "Lokal",
-        "FDPG": "FDPG",
         "Feasibility": "Machbarkeit",
         "Delivery": "Datenbereitstellung",
         "Re-Ident": "Re-Identifizierung",
@@ -1385,6 +1386,77 @@ def plot_overview_summary(
 
 
 # -----------------------------------------------------------------------------
+# 10 | Email domain distribution
+# -----------------------------------------------------------------------------
+
+
+def count_unique_email_domains(projects: pd.DataFrame) -> pd.Series:
+    """Count globally unique PI/team email addresses by exact domain."""
+    columns = ["Principal Investigator", "Project Team"]
+    missing = [column for column in columns if column not in projects.columns]
+    if missing:
+        raise ValueError(f"Missing columns: {', '.join(missing)}")
+
+    addresses = {
+        address
+        for column in columns
+        for cell in projects[column]
+        for address in extract_email_addresses(cell)
+    }
+    counts = {"@charite.de": 0, "@bih-charite.de": 0, "Other": 0}
+    for address in addresses:
+        domain = "@" + address.rsplit("@", 1)[-1].casefold()
+        counts[domain if domain in ("@charite.de", "@bih-charite.de") else "Other"] += 1
+
+    return pd.Series(counts, dtype=int, name="Unique email addresses")
+
+
+def plot_unique_email_domains(projects: pd.DataFrame, output_dir: Path) -> RenderedFigure:
+    """Plot the overall percentage distribution of unique PI/team email addresses."""
+    counts = count_unique_email_domains(projects)
+    total = int(counts.sum())
+    LOGGER.info("Unique email addresses by domain (n=%d):\n%s", total, counts.to_string())
+
+    fig, ax = plt.subplots(figsize=(12, 5))
+    ax.set_title(
+        tr("E-Mail-Domänen der Projektbeteiligten", "Email Domains of Project Participants"),
+        loc="left", fontweight="bold",
+    )
+
+    if not total:
+        ax.text(
+            0.5, 0.5,
+            tr("Keine gültigen E-Mail-Adressen vorhanden", "No valid email addresses available"),
+            transform=ax.transAxes, ha="center", va="center", fontsize=15,
+        )
+        ax.axis("off")
+    else:
+        shares = counts * (100.0 / total)
+        labels = ["@charite.de", "@bih-charite.de", tr("Andere", "Other")]
+        bars = ax.bar(labels, shares.to_numpy(), width=0.55)
+        ax.bar_label(
+            bars,
+            labels=[localize_number(f"{share:.1f}") + " %" for share in shares],
+            padding=4, fontsize=12, fontweight="bold",
+        )
+        ax.set_ylabel(tr("Anteil eindeutiger E-Mail-Adressen (%)",
+                         "Share of unique email addresses (%)"))
+        ax.set_xlabel(
+            tr("Projektleitung + Team", "PIs + Team Members")
+            + f" (n = {localize_number(f'{total:,}')})"
+        )
+        ax.set_yticks(range(0, 101, 20))
+        # Headroom for labels; the percentages themselves are bounded by 100.
+        ax.set_ylim(0, 110)
+        ax.set_axisbelow(True)
+        ax.grid(axis="y", alpha=0.25)
+        ax.spines["top"].set_visible(False)
+        ax.spines["right"].set_visible(False)
+
+    return save_figure(fig, output_dir, "10_unique_email_domains.png")
+
+
+# -----------------------------------------------------------------------------
 # PowerPoint report
 # -----------------------------------------------------------------------------
 
@@ -1496,6 +1568,7 @@ def main() -> None:
         partial(plot_project_status_per_quarter, as_of=as_of),
         plot_completed_project_duration_per_quarter,
         partial(plot_overview_summary, as_of=as_of),
+        plot_unique_email_domains,
     ]
 
     figures: list[RenderedFigure] = []
