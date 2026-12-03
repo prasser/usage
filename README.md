@@ -76,7 +76,7 @@ pass explicit paths when running on another computer.
 | 04 | `04_data_services_per_quarter_by_type.png` | Data services by type |
 | 05 | `05_unique_people_per_quarter_all.png` | Unique people in projects with at least one request |
 | 06 | `06_unique_people_per_quarter_completed.png` | Unique people in completed projects |
-| 07 | `07_project_status_per_quarter.png` | Completed, Ghost and Stale projects with requests |
+| 07 | `07_project_status_per_quarter.png` | Completed, Ghost, Stale and Ongoing projects with requests |
 | 07 | `07_project_status_per_quarter.csv` | Quarterly lifecycle counts |
 | 08 | `08_completed_project_duration_per_quarter.png` | Duration distributions for completed projects |
 | 08 | `08_completed_project_duration_per_quarter.csv` | Quarterly duration summary statistics |
@@ -88,9 +88,10 @@ date of service delivery or project completion.
 
 Both visualizations include projects with `Total Requests > 0`. Visualization 07
 counts current status by registration cohort: Completed, Ghost (`Awaiting request`)
-and Stale (last activity strictly more than three calendar months before the reference
-date, excluding Completed and Ghost). Missing or inconsistent activity dates are not
-classified as Stale. `Open Requests` is used for consistency warnings; `Project Status`
+Stale (last activity strictly more than three calendar months before the reference
+date, excluding Completed and Ghost), and Ongoing (other known project statuses
+not classified as Stale). Missing or inconsistent activity dates are counted as
+Ongoing for these other known statuses, with a warning. `Open Requests` is used for consistency warnings; `Project Status`
 is authoritative. These are snapshot classifications, not historical status counts.
 
 The staleness reference date is always today's local calendar date at runtime.
@@ -98,8 +99,9 @@ The input filenames do not affect this reference date. The underlying project st
 still reflects the supplied export snapshot.
 
 Visualization 08 measures elapsed calendar days from `First Received` to `Last Activity`
-for completed projects. Invalid or reversed dates are excluded. Boxplots show medians,
-interquartile ranges and individual observations; sample sizes are included.
+for completed projects. Invalid or reversed dates are excluded. Boxplots show medians and interquartile ranges without individual observations;
+sample sizes and numeric median labels are included. The visible y-axis is limited
+to 730 days; the underlying statistics are not truncated.
 Last Activity is a proxy for completion time, not an actual completion timestamp.
 Recent registration cohorts may be biased toward shorter durations because unfinished
 projects are excluded.
