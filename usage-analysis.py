@@ -298,9 +298,40 @@ def sum_data_services_per_quarter(projects: pd.DataFrame) -> pd.DataFrame:
 
 
 def plot_data_services_per_quarter(projects: pd.DataFrame, output_dir: Path) -> Path:
+    """Plot the total number of data services per project registration quarter."""
+    counts = sum_data_services_per_quarter(projects).sum(axis=1)
+    LOGGER.info("Total data services per registration quarter:\n%s", counts.to_string())
+
+    labels = [f"{quarter.year} Q{quarter.quarter}" for quarter in counts.index]
+    figure_width = max(8, min(24, 2.5 + 0.65 * len(counts)))
+    fig, ax = plt.subplots(figsize=(figure_width, 5))
+
+    bars = ax.bar(labels, counts.to_numpy(), width=0.72)
+    ax.bar_label(bars, padding=3, fontsize=9)
+
+    ax.set_title("Data Services per Registration Quarter", loc="left", fontweight="bold")
+    ax.set_xlabel("Registration quarter")
+    ax.set_ylabel("Number of data services")
+    ax.yaxis.set_major_locator(MaxNLocator(integer=True))
+    ax.set_ylim(0, max(1, counts.max() * 1.18))
+    ax.set_axisbelow(True)
+    ax.grid(axis="y", alpha=0.25)
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+    plt.setp(ax.get_xticklabels(), rotation=45, ha="right")
+
+    return save_figure(fig, output_dir, "03_data_services_per_quarter.png")
+
+
+# -----------------------------------------------------------------------------
+# 04 | Data services per registration quarter by type
+# -----------------------------------------------------------------------------
+
+
+def plot_data_services_per_quarter_by_type(projects: pd.DataFrame, output_dir: Path) -> Path:
     """Plot service totals by project registration quarter as grouped bars."""
     counts = sum_data_services_per_quarter(projects)
-    LOGGER.info("Data services per registration quarter:\n%s", counts.to_string())
+    LOGGER.info("Data services per registration quarter by type:\n%s", counts.to_string())
 
     labels = [f"{quarter.year} Q{quarter.quarter}" for quarter in counts.index]
     positions = list(range(len(labels)))
@@ -324,7 +355,7 @@ def plot_data_services_per_quarter(projects: pd.DataFrame, output_dir: Path) -> 
             fontsize=8,
         )
 
-    ax.set_title("Data Services by Project Registration Quarter", loc="left", fontweight="bold")
+    ax.set_title("Data Services per Registration Quarter by Type", loc="left", fontweight="bold")
     ax.set_xlabel("Registration quarter")
     ax.set_ylabel("Number of data services")
     ax.set_xticks(positions, labels)
@@ -337,7 +368,7 @@ def plot_data_services_per_quarter(projects: pd.DataFrame, output_dir: Path) -> 
     ax.legend(loc="upper left", bbox_to_anchor=(1.01, 1), frameon=False)
     plt.setp(ax.get_xticklabels(), rotation=45, ha="right")
 
-    return save_figure(fig, output_dir, "03_data_services_per_quarter.png")
+    return save_figure(fig, output_dir, "04_data_services_per_quarter_by_type.png")
 
 
 # -----------------------------------------------------------------------------
@@ -375,6 +406,7 @@ def main() -> None:
         plot_registered_projects_per_quarter,
         plot_registered_projects_per_quarter_by_origin,
         plot_data_services_per_quarter,
+        plot_data_services_per_quarter_by_type,
     ]
 
     for visualize in visualizations:
