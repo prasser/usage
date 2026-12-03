@@ -374,9 +374,6 @@ def plot_medical_topic_wordcloud(projects: pd.DataFrame, output_dir: Path) -> Pa
     topics = topics.head(TOPIC_MAX_WORDS)
     frequencies = dict(zip(topics["Term"], topics["Weight"]))
 
-    # Save the aggregated ranking alongside the PNG for transparent review.
-    output_dir.mkdir(parents=True, exist_ok=True)
-    topics.to_csv(output_dir / "00_medical_topic_wordcloud.csv", index=False, encoding="utf-8-sig")
     cloud = WordCloud(
         width=1800, height=1000, background_color="white", max_words=TOPIC_MAX_WORDS,
         random_state=42, collocations=False, prefer_horizontal=0.95,
@@ -880,8 +877,6 @@ def plot_project_status_per_quarter(
     """Plot current lifecycle categories by registration cohort, not historical status."""
     counts = count_project_status_per_quarter(projects, as_of)
     LOGGER.info("Project lifecycle per registration quarter (as of %s):\n%s", as_of.date(), counts.to_string())
-    output_dir.mkdir(parents=True, exist_ok=True)
-    counts.to_csv(output_dir / "07_project_status_per_quarter.csv")
 
     labels = [f"{quarter.year} Q{quarter.quarter}" for quarter in counts.index]
     positions = list(range(len(labels)))
@@ -941,8 +936,6 @@ def plot_completed_project_duration_per_quarter(projects: pd.DataFrame, output_d
     stats["Min days"] = grouped.min().reindex(quarters)
     stats["Max days"] = grouped.max().reindex(quarters)
     LOGGER.info("Completed project durations by registration quarter:\n%s", stats.to_string())
-    output_dir.mkdir(parents=True, exist_ok=True)
-    stats.to_csv(output_dir / "08_completed_project_duration_per_quarter.csv")
 
     positions = list(range(len(quarters)))
     labels = [f"{quarter.year} Q{quarter.quarter}\n(n={len(values)})"
