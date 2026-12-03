@@ -979,6 +979,219 @@ def plot_completed_project_duration_per_quarter(projects: pd.DataFrame, output_d
 
 
 # -----------------------------------------------------------------------------
+# 09 | Overview summary
+# -----------------------------------------------------------------------------
+
+
+def summarize_overview_metric(
+    series: pd.Series, quarters: pd.PeriodIndex, direction: int = 0,
+    *, per_project: bool = False,
+) -> dict[str, object]:
+    """Summarize totals and means over all, <=2025, and 2026 registration cohorts.
+
+    Count metrics are averaged per observed calendar quarter (including empty
+    quarters). Duration metrics are averaged per completed project.
+    Direction indicates whether an increase is desirable (+1), undesirable (-1),
+    or merely descriptive (0).
+    """
+    if not isinstance(series.index, pd.PeriodIndex):
+        raise ValueError("Overview metrics require a quarterly PeriodIndex.")
+
+    data = series.astype(float)
+    if not per_project:
+        data = data.reindex(quarters, fill_value=0)
+
+    periods = (quarters, quarters[quarters.year <= 2025], quarters[quarters.year == 2026])
+    values = []
+    means = []
+    for period in periods:
+        if len(period) == 0:
+            values.append(float("nan"))
+            means.append(float("nan"))
+            continue
+        subset = data.loc[data.index.isin(period)].dropna()
+        values.append(float(subset.sum()))
+        means.append(float(subset.mean()) if not subset.empty else float("nan"))
+
+    before, current = means[1], means[2]
+    tone = "neutral"
+    trend = "n/a"
+    if pd.notna(before) and pd.notna(current):
+        diff = current - before
+        if abs(diff) < 1e-9:
+            trend = "0%"
+        else:
+            arrow = "↑" if diff > 0 else "↓"
+            trend = f"{arrow} {(diff / before) * 100:+.0f}%" if before else f"{arrow} new"
+            if direction:
+                tone = "good" if direction * diff > 0 else "bad"
+
+    return {"sums": values, "means": means, "trend": trend, "tone": tone}
+
+
+def build_overview_summary_rows(
+    projects: pd.DataFrame, as_of: pd.Timestamp
+) -> tuple[pd.PeriodIndex, list[dict[str, object]]]:
+    """Reuse the underlying calculations of visualizations 01–08."""
+    registered = count_registered_projects_per_quarter(projects)
+    origin = count_registered_projects_per_quarter_by_origin(projects)
+    services = sum_data_services_per_quarter(projects)
+    requested = pd.to_numeric(projects["Total Requests"], errors="coerce").gt(0)
+    completed = projects["Project Status"].astype("string").str.strip().str.casefold().eq("completed")
+    people_all = count_unique_people_per_quarter(projects, requested)
+    people_completed = count_unique_people_per_quarter(projects, completed)
+    lifecycle = count_project_status_per_quarter(projects, as_of)
+    duration_quarters, durations = completed_project_durations_per_quarter(projects)
+
+    # Align all count metrics to the same calendar span.
+    indices = [
+        registered.index, origin.index, services.index, people_all.index,
+        people_completed.index, lifecycle.index, duration_quarters,
+    ]
+    quarters = pd.period_range(
+        min(index.min() for index in indices),
+        max(index.max() for index in indices),
+        freq="Q", name="Quarter",
+    )
+
+    rows = []
+
+    def add(group, label, series, direction=0, *, per_project=False):
+        rows.append({
+            "group": group,
+            "label": label,
+            "per_project": per_project,
+            **summarize_overview_metric(
+                series, quarters, direction, per_project=per_project
+            ),
+        })
+
+    # 01–02: All is identical to the overall registration count.
+    add("Projects", "Registered projects (All)", registered, 1)
+    for category in ("Local", "FDPG"):
+        add("Projects", f"Registered projects ({category})", origin[category], 1)
+
+    # 03–04: total and separate service types.
+    add("Data services", "Data services (Total)", services.sum(axis=1), 1)
+    for service in services.columns:
+        add("Data services", f"Data services: {service}", services[service], 1)
+
+    # 05–06: sum the quarterly distinct-person counts, not a global union.
+    for category, data in (("All", people_all), ("Completed", people_completed)):
+        for role in data.columns:
+            add(f"People ({category})", f"{role} ({category})", data[role], 1)
+
+    # 07: more ongoing projects are not unambiguously good or bad.
+    directions = {"Completed": 1, "Ghost": -1, "Stale": -1, "Ongoing": 0}
+    for status in lifecycle.columns:
+        add("Lifecycle", f"Projects: {status}", lifecycle[status], directions.get(status, 0))
+
+    # 08: pool original project-level durations, not boxplot medians.
+    add("Duration", "Completion duration (days)", durations, -1, per_project=True)
+    return quarters, rows
+
+
+def format_overview_value(value: float, *, average: bool = False) -> str:
+    """Format counts and averages; distinguish unavailable data from zero."""
+    if pd.isna(value):
+        return "—"
+    return f"{value:,.1f}" if average else f"{value:,.0f}"
+
+
+def plot_overview_summary(
+    projects: pd.DataFrame, output_dir: Path, *, as_of: pd.Timestamp
+) -> Path:
+    """Create a PNG overview of the numeric metrics and their trends."""
+    quarters, rows = build_overview_summary_rows(projects, as_of)
+    headers = [
+        "Metric", "Sum\nAll", "Sum\n≤ 2025", "Sum\n2026",
+        "Avg\nAll", "Avg\n≤ 2025", "Avg\n2026", "Trend\n2026 vs ≤ 2025",
+    ]
+    cells = []
+    for row in rows:
+        cells.append([
+            row["label"],
+            *(format_overview_value(value) for value in row["sums"]),
+            *(format_overview_value(value, average=True) for value in row["means"]),
+            row["trend"],
+        ])
+
+    fig, ax = plt.subplots(figsize=(17, max(8, 2.6 + 0.36 * len(rows))))
+    fig.patch.set_facecolor("white")
+    ax.axis("off")
+    ax.set_title(
+        "Usage Overview | Totals, Averages and Trends",
+        loc="left", fontsize=18, fontweight="bold", color="#16324A", pad=18,
+    )
+    prior_count = int((quarters.year <= 2025).sum())
+    current_count = int((quarters.year == 2026).sum())
+    ax.text(
+        0, 0.975,
+        f"Registration cohorts: {quarters[0]}–{quarters[-1]}  |  "
+        f"{len(quarters)} quarters total, {prior_count} through 2025, {current_count} in 2026  |  "
+        f"As of {as_of.date()}",
+        transform=ax.transAxes, ha="left", va="top", fontsize=10, color="#526577",
+    )
+
+    table = ax.table(
+        cellText=cells, colLabels=headers, cellLoc="right", colLoc="center",
+        colWidths=[0.30, 0.09, 0.09, 0.09, 0.09, 0.09, 0.09, 0.16],
+        bbox=[0, 0.14, 1, 0.80],
+    )
+    table.auto_set_font_size(False)
+    table.set_fontsize(10)
+
+    trend_colors = {
+        "good": ("#E7F2E9", "#235E39"),
+        "bad": ("#F9E8E7", "#A03936"),
+        "neutral": ("#EDF1F5", "#475569"),
+    }
+    previous_group = None
+    group_index = -1
+    for i, row in enumerate(rows, start=1):
+        new_group = row["group"] != previous_group
+        if new_group:
+            group_index += 1
+        previous_group = row["group"]
+        background = "#FFFFFF" if group_index % 2 == 0 else "#F2F6F9"
+        for j in range(len(headers)):
+            cell = table[i, j]
+            cell.set_facecolor(background)
+            cell.set_edgecolor("#CDD8E2" if new_group else "#E4EAF0")
+            cell.set_linewidth(0.7 if new_group else 0.35)
+            cell.PAD = 0.045
+            cell.set_text_props(color="#16324A")
+            if j == 0:
+                cell.set_text_props(ha="left", weight="bold" if new_group else "normal")
+            elif j in (3, 6):
+                cell.set_text_props(weight="bold")
+        trend_cell = table[i, len(headers) - 1]
+        fill, foreground = trend_colors[row["tone"]]
+        trend_cell.set_facecolor(fill)
+        trend_cell.set_text_props(color=foreground, ha="center", weight="bold")
+
+    for j in range(len(headers)):
+        cell = table[0, j]
+        cell.set_facecolor("#23435E")
+        cell.set_edgecolor("#FFFFFF")
+        cell.set_linewidth(0.5)
+        cell.set_text_props(color="white", weight="bold", ha="left" if j == 0 else "center")
+
+    notes = (
+        "Counts: averages per observed quarter, including zero quarters; person totals sum quarterly distinct counts, not period-wide unique people.\n"
+        "Duration: sum of project-days and mean days per completed project; all valid durations included. Topic word cloud (00) is qualitative and excluded.\n"
+        "Trend: percentage change in averages, 2026 vs through 2025; green/red indicate a favorable/unfavorable direction, not proven quality changes.\n"
+        "Ongoing is neutral. Recent quarters may be incomplete; status and duration reflect the supplied snapshot. — / n/a = no comparable data."
+    )
+    ax.text(
+        0, 0.015, notes, transform=ax.transAxes, ha="left", va="bottom",
+        fontsize=9, color="#526577", linespacing=1.5,
+    )
+
+    return save_figure(fig, output_dir, "09_overview_summary.png")
+
+
+# -----------------------------------------------------------------------------
 # Execution
 # -----------------------------------------------------------------------------
 
@@ -1021,6 +1234,7 @@ def main() -> None:
         plot_unique_people_per_quarter_completed,
         partial(plot_project_status_per_quarter, as_of=as_of),
         plot_completed_project_duration_per_quarter,
+        partial(plot_overview_summary, as_of=as_of),
     ]
 
     for visualize in visualizations:
