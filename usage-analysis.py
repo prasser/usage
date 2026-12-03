@@ -147,7 +147,7 @@ def report_category(value: str) -> str:
         "Delivery": "Datenbereitstellung",
         "Re-Ident": "Re-Identifizierung",
         "Onboarding": "Onboarding",
-        "Separation": "Datentrennung",
+        "Separation": "Eigener Datenbereich",
         "PIs": "Projektleitung",
         "Team Members": "Teammitglieder",
         "PIs + Team Members": "Projektleitung + Team",
@@ -1011,14 +1011,14 @@ def lifecycle_quarters(data: pd.DataFrame) -> pd.PeriodIndex:
 
 
 def count_project_status_per_quarter(projects: pd.DataFrame, as_of: pd.Timestamp) -> pd.DataFrame:
-    """Count mutually exclusive lifecycle categories for projects with requests."""
+    """Count lifecycle categories; awaiting-request projects need no requests."""
     data = prepare_lifecycle_projects(projects)
     quarters = lifecycle_quarters(data)
-    data = data.loc[data["Total Requests"].gt(0)].copy()
+    requested = data["Total Requests"].gt(0).fillna(False)
     status = data["Project Status"]
-    completed = status.eq("completed").fillna(False)
+    completed = requested & status.eq("completed").fillna(False)
     ghost = status.eq("awaiting request").fillna(False)
-    other = status.notna() & status.ne("") & ~completed & ~ghost
+    other = requested & status.notna() & status.ne("") & ~completed & ~ghost
 
     cutoff = as_of.normalize() - pd.DateOffset(months=3)
     last = data["Last Activity"]
@@ -1064,8 +1064,7 @@ def plot_project_status_per_quarter(
         ax.bar_label(bars, labels=[chart_number(value) if value else "" for value in values], padding=3, fontsize=9)
 
     ax.set_title(tr("Projektstatus", "Project Status"), loc="left", fontweight="bold")
-    ax.set_xlabel(tr("Registrierungsquartal (Projekte mit Anfragen)",
-                     "Registration quarter (projects with requests)"))
+    ax.set_xlabel(tr("Registrierungsquartal", "Registration quarter"))
     ax.set_ylabel(tr("Anzahl eindeutiger Projekte", "Distinct projects"))
     ax.set_xticks(positions, labels)
     ax.yaxis.set_major_locator(MaxNLocator(integer=True))
