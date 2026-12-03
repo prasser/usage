@@ -254,6 +254,93 @@ def plot_registered_projects_per_quarter_by_origin(
 
 
 # -----------------------------------------------------------------------------
+# 03 | Data services per registration quarter
+# -----------------------------------------------------------------------------
+
+
+def sum_data_services_per_quarter(projects: pd.DataFrame) -> pd.DataFrame:
+    """Sum each data service for projects registered in each calendar quarter."""
+    services = ("Feasibility", "Delivery", "Re-Ident", "Onboarding", "Separation")
+    required = [REGISTRATION_COLUMN, *(f"Data Service : {service}" for service in services)]
+
+    # Normalize whitespace in exported headers without changing the source data.
+    columns = {" ".join(str(column).split()): column for column in projects.columns}
+    missing = [column for column in required if column not in columns]
+    if missing:
+        raise ValueError(f"Missing columns: {', '.join(missing)}")
+
+    data = projects[[columns[column] for column in required]].copy()
+    data.columns = [REGISTRATION_COLUMN, *services]
+    data[REGISTRATION_COLUMN] = pd.to_datetime(
+        data[REGISTRATION_COLUMN], format="mixed", dayfirst=True, errors="coerce"
+    )
+    valid_dates = data[REGISTRATION_COLUMN].notna()
+    if not valid_dates.all():
+        LOGGER.warning("Skipping %d row(s) with invalid registration dates", (~valid_dates).sum())
+    data = data.loc[valid_dates].copy()
+    if data.empty:
+        raise ValueError("No valid registration dates found.")
+
+    for service in services:
+        raw = data[service]
+        numeric = pd.to_numeric(raw, errors="coerce")
+        invalid = raw.notna() & raw.astype("string").str.strip().ne("") & numeric.isna()
+        if invalid.any():
+            LOGGER.warning("Treating %d non-numeric value(s) in %s as zero", invalid.sum(), service)
+        data[service] = numeric.fillna(0)
+
+    data["Quarter"] = data[REGISTRATION_COLUMN].dt.to_period("Q")
+    counts = data.groupby("Quarter")[list(services)].sum().sort_index()
+    all_quarters = pd.period_range(
+        counts.index.min(), counts.index.max(), freq="Q", name="Quarter"
+    )
+    return counts.reindex(all_quarters, fill_value=0)
+
+
+def plot_data_services_per_quarter(projects: pd.DataFrame, output_dir: Path) -> Path:
+    """Plot service totals by project registration quarter as grouped bars."""
+    counts = sum_data_services_per_quarter(projects)
+    LOGGER.info("Data services per registration quarter:\n%s", counts.to_string())
+
+    labels = [f"{quarter.year} Q{quarter.quarter}" for quarter in counts.index]
+    positions = list(range(len(labels)))
+    figure_width = max(12, min(36, 2.5 + 1.4 * len(counts)))
+    fig, ax = plt.subplots(figsize=(figure_width, 5))
+
+    width = 0.16
+    for index, service in enumerate(counts.columns):
+        offset = (index - (len(counts.columns) - 1) / 2) * width
+        values = counts[service].to_numpy()
+        bars = ax.bar(
+            [position + offset for position in positions],
+            values,
+            width=width,
+            label=service,
+        )
+        ax.bar_label(
+            bars,
+            labels=[f"{value:g}" if value else "" for value in values],
+            padding=3,
+            fontsize=8,
+        )
+
+    ax.set_title("Data Services by Project Registration Quarter", loc="left", fontweight="bold")
+    ax.set_xlabel("Registration quarter")
+    ax.set_ylabel("Number of data services")
+    ax.set_xticks(positions, labels)
+    ax.yaxis.set_major_locator(MaxNLocator(integer=True))
+    ax.set_ylim(0, max(1, counts.to_numpy().max() * 1.18))
+    ax.set_axisbelow(True)
+    ax.grid(axis="y", alpha=0.25)
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+    ax.legend(loc="upper left", bbox_to_anchor=(1.01, 1), frameon=False)
+    plt.setp(ax.get_xticklabels(), rotation=45, ha="right")
+
+    return save_figure(fig, output_dir, "03_data_services_per_quarter.png")
+
+
+# -----------------------------------------------------------------------------
 # Execution
 # -----------------------------------------------------------------------------
 
@@ -287,6 +374,7 @@ def main() -> None:
     visualizations = [
         plot_registered_projects_per_quarter,
         plot_registered_projects_per_quarter_by_origin,
+        plot_data_services_per_quarter,
     ]
 
     for visualize in visualizations:
