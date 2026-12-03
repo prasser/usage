@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import logging
 import re
+from functools import partial
 from pathlib import Path
 from typing import Sequence
 
@@ -790,6 +791,206 @@ def plot_unique_people_per_quarter_completed(projects: pd.DataFrame, output_dir:
 
 
 # -----------------------------------------------------------------------------
+# 07 + 08 | Project lifecycle and completion duration
+# -----------------------------------------------------------------------------
+
+
+def resolve_lifecycle_as_of(input_files: Sequence[Path], override: pd.Timestamp | None = None) -> pd.Timestamp:
+    """Use the explicit date, the latest dated export, or today's date."""
+    if override is not None:
+        return pd.Timestamp(override).normalize()
+
+    dates = []
+    for path in input_files:
+        for match in re.findall(r"(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)", path.stem):
+            value = pd.to_datetime(match, format="%Y-%m-%d", errors="coerce")
+            if pd.notna(value):
+                dates.append(value)
+    if dates:
+        return max(dates).normalize()
+
+    LOGGER.warning("No export date in input filenames; using today as the lifecycle reference date")
+    return pd.Timestamp.today().normalize()
+
+
+def prepare_lifecycle_projects(projects: pd.DataFrame) -> pd.DataFrame:
+    """Prepare one snapshot record per project, with normalized dates and status."""
+    columns = [PROJECT_ID_COLUMN, REGISTRATION_COLUMN, "First Received", "Last Activity",
+               "Total Requests", "Open Requests", "Project Status"]
+    missing = [column for column in columns if column not in projects.columns]
+    if missing:
+        raise ValueError(f"Missing columns: {', '.join(missing)}")
+
+    data = projects[columns].copy()
+    data[PROJECT_ID_COLUMN] = data[PROJECT_ID_COLUMN].astype("string").str.strip().str.casefold()
+    valid_ids = data[PROJECT_ID_COLUMN].notna() & data[PROJECT_ID_COLUMN].ne("")
+    if not valid_ids.all():
+        LOGGER.warning("Skipping %d lifecycle row(s) without a project ID", (~valid_ids).sum())
+    data = data.loc[valid_ids].copy()
+
+    # Input exports are concatenated in their supplied order; the latest loaded
+    # row wins for repeated project IDs. Supply overlapping snapshots oldest first.
+    duplicates = data[PROJECT_ID_COLUMN].duplicated(keep="last")
+    if duplicates.any():
+        LOGGER.info("Using the last loaded record for %d duplicate lifecycle row(s)", duplicates.sum())
+    data = data.loc[~duplicates].copy()
+
+    for column in (REGISTRATION_COLUMN, "First Received", "Last Activity"):
+        data[column] = pd.to_datetime(
+            data[column], format="mixed", dayfirst=True, errors="coerce"
+        ).dt.normalize()
+    for column in ("Total Requests", "Open Requests"):
+        data[column] = pd.to_numeric(data[column], errors="coerce")
+    data["Project Status"] = data["Project Status"].astype("string").str.strip().str.casefold()
+    data["Quarter"] = data[REGISTRATION_COLUMN].dt.to_period("Q")
+    invalid = data["Quarter"].isna()
+    if invalid.any():
+        LOGGER.warning("Skipping %d lifecycle project(s) without a valid registration date", invalid.sum())
+    return data.loc[~invalid].copy()
+
+
+def lifecycle_quarters(data: pd.DataFrame) -> pd.PeriodIndex:
+    """Include every registration quarter, even without qualifying projects."""
+    if data.empty:
+        raise ValueError("No projects with a valid ID and registration date found.")
+    return pd.period_range(data["Quarter"].min(), data["Quarter"].max(), freq="Q", name="Quarter")
+
+
+def count_project_status_per_quarter(projects: pd.DataFrame, as_of: pd.Timestamp) -> pd.DataFrame:
+    """Count mutually exclusive lifecycle categories for projects with requests."""
+    data = prepare_lifecycle_projects(projects)
+    quarters = lifecycle_quarters(data)
+    data = data.loc[data["Total Requests"].gt(0)].copy()
+    status = data["Project Status"]
+    completed = status.eq("completed").fillna(False)
+    ghost = status.eq("awaiting request").fillna(False)
+    other = status.notna() & status.ne("") & ~completed & ~ghost
+
+    cutoff = as_of.normalize() - pd.DateOffset(months=3)
+    last = data["Last Activity"]
+    first = data["First Received"]
+    valid_activity = last.notna() & last.le(as_of.normalize()) & (first.isna() | last.ge(first))
+    stale = other & valid_activity & last.lt(cutoff)
+    unknown_activity = other & ~valid_activity
+    if unknown_activity.any():
+        LOGGER.warning("Cannot assess staleness for %d project(s) with missing or inconsistent activity dates",
+                       unknown_activity.sum())
+    inconsistent = completed & data["Open Requests"].gt(0)
+    if inconsistent.any():
+        LOGGER.warning("%d completed project(s) still report open requests; using Project Status as authoritative",
+                       inconsistent.sum())
+
+    counts = pd.DataFrame(index=quarters)
+    for label, selection in (("Completed", completed), ("Ghost", ghost), ("Stale", stale)):
+        counts[label] = data.loc[selection.fillna(False)].groupby("Quarter").size().reindex(quarters, fill_value=0)
+    return counts
+
+
+def plot_project_status_per_quarter(
+    projects: pd.DataFrame, output_dir: Path, *, as_of: pd.Timestamp
+) -> Path:
+    """Plot current lifecycle categories by registration cohort, not historical status."""
+    counts = count_project_status_per_quarter(projects, as_of)
+    LOGGER.info("Project lifecycle per registration quarter (as of %s):\n%s", as_of.date(), counts.to_string())
+    output_dir.mkdir(parents=True, exist_ok=True)
+    counts.to_csv(output_dir / "07_project_status_per_quarter.csv")
+
+    labels = [f"{quarter.year} Q{quarter.quarter}" for quarter in counts.index]
+    positions = list(range(len(labels)))
+    fig, ax = plt.subplots(figsize=(max(10, min(30, 2.5 + 1.05 * len(counts))), 5))
+    width = 0.25
+    for index, category in enumerate(counts.columns):
+        offset = (index - (len(counts.columns) - 1) / 2) * width
+        values = counts[category].to_numpy()
+        bars = ax.bar([position + offset for position in positions], values, width=width, label=category)
+        ax.bar_label(bars, labels=[str(value) if value else "" for value in values], padding=3, fontsize=9)
+
+    ax.set_title(f"Project Status by Registration Quarter (as of {as_of.date()})",
+                 loc="left", fontweight="bold")
+    ax.set_xlabel("Registration quarter (projects with Total Requests > 0)")
+    ax.set_ylabel("Distinct projects")
+    ax.set_xticks(positions, labels)
+    ax.yaxis.set_major_locator(MaxNLocator(integer=True))
+    ax.set_ylim(0, max(1, counts.to_numpy().max() * 1.18))
+    ax.set_axisbelow(True)
+    ax.grid(axis="y", alpha=0.25)
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+    ax.legend(loc="upper left", bbox_to_anchor=(1.01, 1), frameon=False)
+    plt.setp(ax.get_xticklabels(), rotation=45, ha="right")
+    return save_figure(fig, output_dir, "07_project_status_per_quarter.png")
+
+
+def completed_project_durations_per_quarter(projects: pd.DataFrame) -> tuple[pd.PeriodIndex, pd.Series]:
+    """Return elapsed calendar days for completed projects with requests and valid dates."""
+    data = prepare_lifecycle_projects(projects)
+    quarters = lifecycle_quarters(data)
+    completed = data["Project Status"].eq("completed").fillna(False)
+    data = data.loc[completed & data["Total Requests"].gt(0)].copy()
+    duration = (data["Last Activity"] - data["First Received"]).dt.days
+    valid = duration.notna() & duration.ge(0)
+    if not valid.all():
+        LOGGER.warning("Excluding %d completed project(s) with missing or reversed start/end dates", (~valid).sum())
+    durations = pd.Series(duration.loc[valid].astype(int).to_numpy(),
+                          index=pd.PeriodIndex(data.loc[valid, "Quarter"], name="Quarter"),
+                          name="Duration (days)", dtype=int)
+    return quarters, durations
+
+
+def plot_completed_project_duration_per_quarter(projects: pd.DataFrame, output_dir: Path) -> Path:
+    """Show duration distributions as boxplots with individual observations."""
+    import random
+
+    quarters, durations = completed_project_durations_per_quarter(projects)
+    groups = {quarter: group.to_list() for quarter, group in durations.groupby(level=0)}
+    samples = [groups.get(quarter, []) for quarter in quarters]
+    stats = pd.DataFrame(index=quarters)
+    grouped = durations.groupby(level=0)
+    stats["Projects"] = grouped.size().reindex(quarters, fill_value=0)
+    stats["Median days"] = grouped.median().reindex(quarters)
+    stats["Q1 days"] = grouped.quantile(0.25).reindex(quarters)
+    stats["Q3 days"] = grouped.quantile(0.75).reindex(quarters)
+    stats["Min days"] = grouped.min().reindex(quarters)
+    stats["Max days"] = grouped.max().reindex(quarters)
+    LOGGER.info("Completed project durations by registration quarter:\n%s", stats.to_string())
+    output_dir.mkdir(parents=True, exist_ok=True)
+    stats.to_csv(output_dir / "08_completed_project_duration_per_quarter.csv")
+
+    positions = list(range(len(quarters)))
+    labels = [f"{quarter.year} Q{quarter.quarter}\n(n={len(values)})"
+              for quarter, values in zip(quarters, samples)]
+    fig, ax = plt.subplots(figsize=(max(10, min(30, 2.5 + 0.85 * len(quarters))), 5.5))
+    nonempty = [(position, values) for position, values in zip(positions, samples) if values]
+    if nonempty:
+        ax.boxplot([values for _, values in nonempty], positions=[position for position, _ in nonempty],
+                   widths=0.5, manage_ticks=False, showfliers=False, patch_artist=True,
+                   boxprops={"facecolor": "C0", "alpha": 0.20, "edgecolor": "C0"},
+                   medianprops={"color": "C1", "linewidth": 2},
+                   whiskerprops={"color": "C0"}, capprops={"color": "C0"})
+        rng = random.Random(42)
+        for position, values in nonempty:
+            offsets = [position + rng.uniform(-0.15, 0.15) for _ in values] if len(values) > 1 else [position]
+            ax.scatter(offsets, values, s=14, alpha=0.55, color="C0", zorder=3)
+    else:
+        ax.text(0.5, 0.5, "No completed projects with valid duration", transform=ax.transAxes,
+                ha="center", va="center")
+
+    ax.set_title("Completed Project Duration by Registration Quarter", loc="left", fontweight="bold")
+    ax.set_xlabel("Registration quarter (n = projects with valid duration)")
+    ax.set_ylabel("First Received to Last Activity (days)")
+    ax.set_xticks(positions, labels)
+    ax.set_xlim(-0.5, len(quarters) - 0.5)
+    ax.set_ylim(bottom=0, top=max(1, durations.max() * 1.12) if not durations.empty else 1)
+    ax.yaxis.set_major_locator(MaxNLocator(integer=True))
+    ax.set_axisbelow(True)
+    ax.grid(axis="y", alpha=0.25)
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+    plt.setp(ax.get_xticklabels(), rotation=45, ha="right")
+    return save_figure(fig, output_dir, "08_completed_project_duration_per_quarter.png")
+
+
+# -----------------------------------------------------------------------------
 # Execution
 # -----------------------------------------------------------------------------
 
@@ -809,6 +1010,12 @@ def parse_args() -> argparse.Namespace:
         default=DEFAULT_OUTPUT_DIR,
         help="Directory for PNG files (default: output)",
     )
+    parser.add_argument(
+        "--as-of",
+        type=lambda value: pd.to_datetime(value, format="%Y-%m-%d", errors="raise"),
+        default=None,
+        help="Reference date for staleness (YYYY-MM-DD; default: export date or today)",
+    )
     return parser.parse_args()
 
 
@@ -819,6 +1026,8 @@ def main() -> None:
     # Read each input file once and share the data across visualizations.
     projects = load_projects(args.input_files)
 
+    as_of = resolve_lifecycle_as_of(args.input_files, args.as_of)
+
     # Register additional visualization functions here.
     visualizations = [
         plot_medical_topic_wordcloud,
@@ -828,6 +1037,8 @@ def main() -> None:
         plot_data_services_per_quarter_by_type,
         plot_unique_people_per_quarter_all,
         plot_unique_people_per_quarter_completed,
+        partial(plot_project_status_per_quarter, as_of=as_of),
+        plot_completed_project_duration_per_quarter,
     ]
 
     for visualize in visualizations:
