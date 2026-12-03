@@ -75,7 +75,7 @@ or completion.
 | --- | --- | --- |
 | 00 | `00_medical_topic_wordcloud.png` | Automatically extracted medical topics from project titles and descriptions; similar terms are grouped and weighted by project frequency and relevance. |
 | 01 | `01_registered_projects_per_quarter.png` | Number of distinct registered projects per quarter. |
-| 02 | `02_registered_projects_per_quarter_by_origin.png` | Distinct registered projects per quarter, shown as All, Local and FDPG. |
+| 02 | `02_registered_projects_per_quarter_by_origin.png` | Distinct registered projects per quarter, shown as All, Local and External (Extern in German; source Origin = FDPG). |
 | 03 | `03_data_services_per_quarter.png` | Total number of data services across all five service types per quarter. |
 | 04 | `04_data_services_per_quarter_by_type.png` | Data service counts per quarter, split into Feasibility, Delivery, Re-Ident, Onboarding and Separation. |
 | 05 | `05_unique_people_per_quarter_all.png` | Unique PIs, team members and their union per quarter for projects with `Total Requests > 0`. |
@@ -83,6 +83,7 @@ or completion.
 | 07 | `07_project_status_per_quarter.png` | Current status of projects with requests, grouped into Completed, Ghost (Awaiting request), Stale (last activity more than three calendar months ago, excluding Completed and Ghost) and Ongoing (other known statuses not classified as Stale). |
 | 08 | `08_completed_project_duration_per_quarter.png` | Boxplots of elapsed days from First Received to Last Activity for completed projects with requests; median labels and sample sizes, no individual points, display capped at 730 days. |
 | 09 | `09_overview_summary.png` | Summary of metrics from figures 01–08: totals and averages overall, through 2025 and for 2026, plus changes in averages. |
+| 10 | `10_unique_email_domains.png` | Overall percentage distribution of globally unique PI and team email addresses: @charite.de, @bih-charite.de and Other. Includes all projects, regardless of status, requests or registration date. |
 
 Project counts use distinct project acronyms within each quarter. People counts
 deduplicate email addresses within each quarter and are not cumulative.
@@ -103,9 +104,15 @@ are not annualized. Color indicates a directional preference, not proven quality
 improvement; Ongoing is neutral. Missing periods or averages are shown as unavailable.
 The qualitative word cloud (00) is excluded from numerical summary.
 
+Figure 10 counts each email address once across both roles and all projects,
+case-insensitively. Domains are matched exactly; all other domains are grouped
+as Other (Andere in German). Percentages use the total unique email count as
+the denominator and are undefined when no valid addresses are available. The
+figure is a separate overall distribution, not part of the quarterly overview (09).
+
 ### PowerPoint report
 
-After generating visualizations 00–09, the script writes `report.pptx` to the
+After generating visualizations 00–10, the script writes `report.pptx` to the
 same output directory. It uses the repository's `template.pptx` without modifying
 that file. The template must contain one example slide with a title placeholder
 and a rectangle labeled `Image`. All PNGs are rendered at that rectangle's
@@ -115,6 +122,15 @@ title-free image at exactly the example rectangle's position and dimensions.
 The existing master/layout, footer and slide numbering are retained. The
 standalone PNGs retain their chart titles. If visualization 00 is skipped, the
 report includes only successfully generated figures, never stale output files.
+
+### Report language and readability
+
+Set the global `Lan` flag in `usage-analysis.py` to `"DE"` (default) or
+`"EN"` to localize generated chart titles, slide titles, axes, legends, summary
+labels, notes, date and number formatting. Input column names and calculation
+rules remain unchanged. Extracted medical topics retain their source language;
+template artwork and fixed branding are retained. Chart font sizes are adapted
+to the template image rectangle and the density of grouped charts.
 
 ### Maintaining visualizations
 
