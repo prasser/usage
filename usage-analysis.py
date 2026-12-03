@@ -781,9 +781,9 @@ def plot_data_services_per_quarter(projects: pd.DataFrame, output_dir: Path) -> 
     bars = ax.bar(labels, counts.to_numpy(), width=0.72)
     ax.bar_label(bars, fmt=chart_number, padding=3, fontsize=11.5)
 
-    ax.set_title(tr("Datenservices", "Data Services"), loc="left", fontweight="bold")
+    ax.set_title(tr("Serviceleistungen", "Data Services"), loc="left", fontweight="bold")
     ax.set_xlabel(tr("Registrierungsquartal", "Registration quarter"))
-    ax.set_ylabel(tr("Anzahl Datenservices", "Number of data services"))
+    ax.set_ylabel(tr("Anzahl Serviceleistungen", "Number of data services"))
     ax.yaxis.set_major_locator(MaxNLocator(integer=True))
     ax.set_ylim(0, max(1, counts.max() * 1.18))
     ax.set_axisbelow(True)
@@ -827,9 +827,9 @@ def plot_data_services_per_quarter_by_type(projects: pd.DataFrame, output_dir: P
             fontsize=8,
         )
 
-    ax.set_title(tr("Datenservices nach Typ", "Data Services by Type"), loc="left", fontweight="bold")
+    ax.set_title(tr("Serviceleistungen nach Typ", "Data Services by Type"), loc="left", fontweight="bold")
     ax.set_xlabel(tr("Registrierungsquartal", "Registration quarter"))
-    ax.set_ylabel(tr("Anzahl Datenservices", "Number of data services"))
+    ax.set_ylabel(tr("Anzahl Serviceleistungen", "Number of data services"))
     ax.set_xticks(positions, labels)
     ax.yaxis.set_major_locator(MaxNLocator(integer=True))
     ax.set_ylim(0, max(1, counts.to_numpy().max() * 1.18))
@@ -1251,9 +1251,9 @@ def build_overview_summary_rows(
             origin[category], 1)
 
     # 03–04: total and separate service types.
-    add("Data services", tr("Datenservices (gesamt)", "Data services (Total)"), services.sum(axis=1), 1)
+    add("Data services", tr("Serviceleistungen (gesamt)", "Data services (Total)"), services.sum(axis=1), 1)
     for service in services.columns:
-        add("Data services", f"{tr('Datenservices', 'Data services')}: {report_category(service)}",
+        add("Data services", f"{tr('Serviceleistungen', 'Data services')}: {report_category(service)}",
             services[service], 1)
 
     # 05–06: sum the quarterly distinct-person counts, not a global union.
@@ -1285,17 +1285,20 @@ def plot_overview_summary(
     projects: pd.DataFrame, output_dir: Path, *, as_of: pd.Timestamp
 ) -> RenderedFigure:
     """Create a PNG overview of the numeric metrics and their trends."""
-    quarters, rows = build_overview_summary_rows(projects, as_of)
+    _, rows = build_overview_summary_rows(projects, as_of)
     headers = [
         tr("Kennzahl", "Metric"), tr("Summe ges.", "Sum All"),
         tr("Summe ≤ 2025", "Sum ≤ 2025"), tr("Summe 2026", "Sum 2026"),
-        tr("Ø gesamt", "Avg All"), tr("Ø ≤ 2025", "Avg ≤ 2025"),
-        tr("Ø 2026", "Avg 2026"), tr("Trend 2026", "2026 trend"),
+        tr("Ø/Quartal\ngesamt", "Avg/quarter\nAll"),
+        tr("Ø/Quartal\n≤ 2025", "Avg/quarter\n≤ 2025"),
+        tr("Ø/Quartal\n2026", "Avg/quarter\n2026"),
+        tr("Trend 2026\nvs. ≤ 2025", "2026 trend\nvs. ≤ 2025"),
     ]
     cells = []
     for row in rows:
         cells.append([
-            row["label"],
+            tr("Projektlaufzeit (Tage, Ø je Projekt)", "Duration (days, avg/project)")
+            if row["per_project"] else row["label"],
             *(format_overview_value(value) for value in row["sums"]),
             *(format_overview_value(value, average=True) for value in row["means"]),
             row["trend"],
@@ -1308,25 +1311,10 @@ def plot_overview_summary(
         tr("Nutzungstrends", "Usage Trends"),
         loc="left", fontsize=18, fontweight="bold", color="#16324A", pad=18,
     )
-    prior_count = int((quarters.year <= 2025).sum())
-    current_count = int((quarters.year == 2026).sum())
-    ax.text(
-        0, 0.975,
-        tr(
-            f"Registrierungszeitraum: {quarters[0]}–{quarters[-1]}  |  "
-            f"{len(quarters)} Quartale, {prior_count} bis 2025, {current_count} in 2026  |  "
-            f"Stand: {report_date(as_of)}",
-            f"Registration cohorts: {quarters[0]}–{quarters[-1]}  |  "
-            f"{len(quarters)} quarters, {prior_count} through 2025, {current_count} in 2026  |  "
-            f"As of {report_date(as_of)}",
-        ),
-        transform=ax.transAxes, ha="left", va="top", fontsize=11.5, color="#526577",
-    )
-
     table = ax.table(
         cellText=cells, colLabels=headers, cellLoc="right", colLoc="center",
         colWidths=[0.30, 0.09, 0.09, 0.09, 0.09, 0.09, 0.09, 0.16],
-        bbox=[0, 0.17, 1, 0.77],
+        bbox=[0, 0.01, 1, 0.98],
     )
     table.auto_set_font_size(False)
     table.set_fontsize(10)
@@ -1362,25 +1350,12 @@ def plot_overview_summary(
 
     for j in range(len(headers)):
         cell = table[0, j]
+        cell.set_height(cell.get_height() * 1.8)
+        cell.PAD = 0.035
         cell.set_facecolor("#23435E")
         cell.set_edgecolor("#FFFFFF")
         cell.set_linewidth(0.5)
         cell.set_text_props(color="white", weight="bold", ha="left" if j == 0 else "center")
-
-    notes = tr(
-        "Anzahlen: Ø pro Quartal (inkl. Nullquartale). Personen: Summe je Quartal eindeutiger Personen, keine periodenweite Deduplizierung.\n"
-        "Laufzeit: Summe in Projekttagen, Ø pro abgeschlossenem Projekt. Themenwolke (00) nicht enthalten.\n"
-        "Trend: Ø 2026 gegenüber Ø bis 2025. Grün/Rot = günstige/ungünstige Richtung, kein Qualitätsnachweis. Laufende Projekte neutral.\n"
-        "Jüngste Quartale ggf. unvollständig; Status und Laufzeit aus dem Export. — / k. A. = keine vergleichbaren Daten.",
-        "Counts: averages per quarter, including zero quarters; person totals sum quarterly distinct counts, not period-wide unique people.\n"
-        "Duration: sum in project-days, mean per completed project. Topic word cloud (00) excluded.\n"
-        "Trend: mean 2026 vs through 2025; green/red indicate favorable/unfavorable direction, not proven quality changes. Ongoing is neutral.\n"
-        "Recent quarters may be incomplete; status and duration reflect the export snapshot. — / n/a = no comparable data.",
-    )
-    ax.text(
-        0, 0.015, notes, transform=ax.transAxes, ha="left", va="bottom",
-        fontsize=8.5, color="#526577", linespacing=1.12,
-    )
 
     return save_figure(fig, output_dir, "09_overview_summary.png")
 
