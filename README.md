@@ -64,50 +64,40 @@ Without arguments, the script uses the paths configured in
 `DEFAULT_INPUT_FILE` and `DEFAULT_OUTPUT_DIR`. These are machine-specific;
 pass explicit paths when running on another computer.
 
-## Outputs
+## Visualizations
 
-| No. | File | Description |
+The script generates PNG files only. All quarterly figures group projects by
+their registration date (`Registered`), not by the date of service delivery
+or completion.
+
+| No. | PNG file | Description |
 | --- | --- | --- |
-| 00 | `00_medical_topic_wordcloud.png` | Medical topics extracted from titles and descriptions |
-| 00 | `00_medical_topic_wordcloud.csv` | Aggregated topic frequencies and weights |
-| 01 | `01_registered_projects_per_quarter.png` | Distinct projects per registration quarter |
-| 02 | `02_registered_projects_per_quarter_by_origin.png` | Projects by origin |
-| 03 | `03_data_services_per_quarter.png` | Total data services |
-| 04 | `04_data_services_per_quarter_by_type.png` | Data services by type |
-| 05 | `05_unique_people_per_quarter_all.png` | Unique people in projects with at least one request |
-| 06 | `06_unique_people_per_quarter_completed.png` | Unique people in completed projects |
-| 07 | `07_project_status_per_quarter.png` | Completed, Ghost, Stale and Ongoing projects with requests |
-| 07 | `07_project_status_per_quarter.csv` | Quarterly lifecycle counts |
-| 08 | `08_completed_project_duration_per_quarter.png` | Duration distributions for completed projects |
-| 08 | `08_completed_project_duration_per_quarter.csv` | Quarterly duration summary statistics |
+| 00 | `00_medical_topic_wordcloud.png` | Automatically extracted medical topics from project titles and descriptions; similar terms are grouped and weighted by project frequency and relevance. |
+| 01 | `01_registered_projects_per_quarter.png` | Number of distinct registered projects per quarter. |
+| 02 | `02_registered_projects_per_quarter_by_origin.png` | Distinct registered projects per quarter, shown as All, Local and FDPG. |
+| 03 | `03_data_services_per_quarter.png` | Total number of data services across all five service types per quarter. |
+| 04 | `04_data_services_per_quarter_by_type.png` | Data service counts per quarter, split into Feasibility, Delivery, Re-Ident, Onboarding and Separation. |
+| 05 | `05_unique_people_per_quarter_all.png` | Unique PIs, team members and their union per quarter for projects with `Total Requests > 0`. |
+| 06 | `06_unique_people_per_quarter_completed.png` | Unique PIs, team members and their union per quarter for completed projects, regardless of request count. |
+| 07 | `07_project_status_per_quarter.png` | Current status of projects with requests, grouped into Completed, Ghost (Awaiting request), Stale (last activity more than three calendar months ago, excluding Completed and Ghost) and Ongoing (other known statuses not classified as Stale). |
+| 08 | `08_completed_project_duration_per_quarter.png` | Boxplots of elapsed days from First Received to Last Activity for completed projects with requests; median labels and sample sizes, no individual points, display capped at 730 days. |
 
-Quarterly analyses use the project registration date (`Registered`), not the
-date of service delivery or project completion.
+Project counts use distinct project acronyms within each quarter. People counts
+deduplicate email addresses within each quarter and are not cumulative.
+Service counts sum the supplied rows without deduplication.
 
-### Lifecycle analysis (07–08)
+Figures 07 and 08 use the last loaded record per project acronym. Figure 07
+assesses staleness relative to today's date; missing or inconsistent activity
+dates for other known statuses are counted as Ongoing with a warning.
+Figure 08 uses Last Activity as a proxy for completion, excludes invalid durations,
+and retains all valid durations in its statistics despite the display limit.
+Recent registration cohorts may be biased toward shorter durations.
 
-Both visualizations include projects with `Total Requests > 0`. Visualization 07
-counts current status by registration cohort: Completed, Ghost (`Awaiting request`)
-Stale (last activity strictly more than three calendar months before the reference
-date, excluding Completed and Ghost), and Ongoing (other known project statuses
-not classified as Stale). Missing or inconsistent activity dates are counted as
-Ongoing for these other known statuses, with a warning. `Open Requests` is used for consistency warnings; `Project Status`
-is authoritative. These are snapshot classifications, not historical status counts.
+### Maintaining visualizations
 
-The staleness reference date is always today's local calendar date at runtime.
-The input filenames do not affect this reference date. The underlying project status
-still reflects the supplied export snapshot.
-
-Visualization 08 measures elapsed calendar days from `First Received` to `Last Activity`
-for completed projects. Invalid or reversed dates are excluded. Boxplots show medians and interquartile ranges without individual observations;
-sample sizes and numeric median labels are included. The visible y-axis is limited
-to 730 days; the underlying statistics are not truncated.
-Last Activity is a proxy for completion time, not an actual completion timestamp.
-Recent registration cohorts may be biased toward shorter durations because unfinished
-projects are excluded.
-
-For both lifecycle analyses, duplicate project acronyms are resolved using the last
-loaded row (supply overlapping exports oldest first).
+Whenever a visualization is added, removed or changed, update its README entry
+in the same change. Keep the output filenames, descriptions, filters and
+calculation rules consistent with the code. Keep visualizations PNG-only.
 
 ## Updating dependencies
 
