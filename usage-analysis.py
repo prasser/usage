@@ -25,7 +25,9 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import pandas as pd
 from matplotlib.figure import Figure
-from matplotlib.ticker import MaxNLocator
+from matplotlib.container import BarContainer
+from matplotlib.text import Annotation
+from matplotlib.ticker import FuncFormatter, MaxNLocator
 from pptx import Presentation
 from pptx.enum.shapes import MSO_AUTO_SHAPE_TYPE, MSO_SHAPE_TYPE
 from pptx.enum.text import MSO_AUTO_SIZE
@@ -38,6 +40,7 @@ from pptx.enum.text import MSO_AUTO_SIZE
 DEFAULT_INPUT_FILE = Path("C:\\Users\\prasserf\\git\\usage\\data_enablement_activity_report_2026-12-03.xlsx")
 DEFAULT_OUTPUT_DIR = Path("C:\\Users\\prasserf\\git\\usage\\output")
 DEFAULT_TEMPLATE_FILE = Path(__file__).resolve().with_name("template.pptx")
+Lan = "DE"  # Report language: DE or EN
 FIGURE_DPI = 300
 EMU_PER_INCH = 914400
 
@@ -124,6 +127,103 @@ def report_image_bounds(template_file: Path) -> tuple[int, int, int, int]:
     return tuple(int(value) for value in (marker.left, marker.top, marker.width, marker.height))
 
 
+def tr(de: str, en: str) -> str:
+    """Select the language of generated labels without changing input data."""
+    if Lan == "DE":
+        return de
+    if Lan == "EN":
+        return en
+    raise ValueError(f"Unsupported Lan={Lan!r}; use DE or EN.")
+
+
+def report_category(value: str) -> str:
+    """Translate presentation labels only; keep aggregation keys unchanged."""
+    german = {
+        "All": "Alle",
+        "Local": "Lokal",
+        "FDPG": "FDPG",
+        "Feasibility": "Machbarkeit",
+        "Delivery": "Datenbereitstellung",
+        "Re-Ident": "Re-Identifizierung",
+        "Onboarding": "Onboarding",
+        "Separation": "Datentrennung",
+        "PIs": "Projektleitung",
+        "Team Members": "Teammitglieder",
+        "PIs + Team Members": "Projektleitung + Team",
+        "Completed": "Abgeschlossen",
+        "Ghost": "Wartet auf Anfrage",
+        "Stale": "Inaktiv (> 3 Monate)",
+        "Ongoing": "In Bearbeitung",
+    }
+    return tr(german.get(value, value), value)
+
+
+def report_cohort(value: str) -> str:
+    """Use complete project-cohort names in titles."""
+    if value == "All":
+        return tr("Alle Projekte", "All Projects")
+    if value == "Completed":
+        return tr("Abgeschlossene Projekte", "Completed Projects")
+    raise ValueError(f"Unknown project cohort: {value!r}")
+
+
+def localize_number(text: str) -> str:
+    """Use German or English decimal and thousands separators."""
+    return tr(text.translate(str.maketrans(",.", ".,")), text)
+
+
+def chart_number(value: float) -> str:
+    return localize_number(f"{value:g}")
+
+
+def report_date(value: pd.Timestamp) -> str:
+    return value.strftime(tr("%d.%m.%Y", "%Y-%m-%d"))
+
+
+def style_figure_for_report(fig: Figure) -> None:
+    """Set readable font sizes at the final template dimensions."""
+    for ax in fig.axes:
+        for loc in ("left", "center", "right"):
+            title = ax.get_title(loc=loc)
+            if title:
+                ax.set_title(title, loc=loc, fontsize=17, fontweight="bold")
+        if not ax.axison:
+            continue
+
+        ax.xaxis.label.set_fontsize(13)
+        ax.yaxis.label.set_fontsize(13)
+        ax.tick_params(axis="both", labelsize=12)
+        ax.yaxis.set_major_formatter(FuncFormatter(lambda value, _: chart_number(value)))
+        legend = ax.get_legend()
+        if legend is not None:
+            for label in legend.get_texts():
+                label.set_fontsize(12)
+
+        # Keep dense groups legible: rotate value labels rather than letting
+        # adjacent labels overlap. Sparse charts can use the full font size.
+        bars = sum(len(container.patches) for container in ax.containers
+                   if isinstance(container, BarContainer))
+        annotations = [item for item in ax.texts
+                       if isinstance(item, Annotation) and item.get_text()]
+        if bars and annotations:
+            available = fig.get_figwidth() * 72 * (0.67 if legend else 0.83)
+            pitch = available / bars
+            longest = max(len(item.get_text()) for item in annotations)
+            rotate = pitch < longest * 6.5 + 2
+            size = max(8.5, min(11.5, pitch * 0.90)) if rotate else 11.5
+            for item in annotations:
+                item.set_fontsize(size)
+                if rotate:
+                    item.set_rotation(90)
+            if rotate:
+                bottom, top = ax.get_ylim()
+                # Extra space for vertical numbers; do not affect boxplot caps.
+                ax.set_ylim(bottom, bottom + (top - bottom) * 1.15)
+        else:
+            for item in ax.texts:
+                item.set_fontsize(max(11.5, item.get_fontsize()))
+
+
 def save_figure(fig: Figure, output_dir: Path, filename: str) -> RenderedFigure:
     """Render to the template aspect ratio and retain a title-free report image."""
     output_path = output_dir / filename
@@ -132,6 +232,7 @@ def save_figure(fig: Figure, output_dir: Path, filename: str) -> RenderedFigure:
         output_dir.mkdir(parents=True, exist_ok=True)
         _, _, width, height = report_image_bounds(DEFAULT_TEMPLATE_FILE)
         fig.set_size_inches(width / EMU_PER_INCH, height / EMU_PER_INCH)
+        style_figure_for_report(fig)
         titles = [
             (ax, loc, ax.get_title(loc=loc))
             for ax in fig.axes for loc in ("left", "center", "right")
@@ -454,7 +555,7 @@ def plot_medical_topic_wordcloud(projects: pd.DataFrame, output_dir: Path) -> Re
 
     fig, ax = plt.subplots(figsize=(12, 7))
     ax.imshow(cloud, interpolation="bilinear")
-    ax.set_title("Medical Research Topics", loc="left", fontweight="bold")
+    ax.set_title(tr("Medizinische Forschungsthemen", "Medical Research Topics"), loc="left", fontweight="bold")
     ax.axis("off")
     return save_figure(fig, output_dir, "00_medical_topic_wordcloud.png")
 
@@ -517,11 +618,11 @@ def plot_registered_projects_per_quarter(
     fig, ax = plt.subplots(figsize=(figure_width, 5))
 
     bars = ax.bar(labels, counts.to_numpy(), width=0.72)
-    ax.bar_label(bars, padding=3, fontsize=9)
+    ax.bar_label(bars, fmt=chart_number, padding=3, fontsize=11.5)
 
-    ax.set_title("Registered Projects per Quarter", loc="left", fontweight="bold")
-    ax.set_xlabel("Registration quarter")
-    ax.set_ylabel("Distinct projects")
+    ax.set_title(tr("Registrierte Projekte", "Registered Projects"), loc="left", fontweight="bold")
+    ax.set_xlabel(tr("Registrierungsquartal", "Registration quarter"))
+    ax.set_ylabel(tr("Anzahl eindeutiger Projekte", "Distinct projects"))
     ax.yaxis.set_major_locator(MaxNLocator(integer=True))
     ax.set_ylim(0, max(1, counts.max() * 1.18))
     ax.set_axisbelow(True)
@@ -598,18 +699,18 @@ def plot_registered_projects_per_quarter_by_origin(
             [position + offset for position in positions],
             values,
             width=width,
-            label=group,
+            label=report_category(group),
         )
         ax.bar_label(
             bars,
-            labels=[str(value) if value else "" for value in values],
+            labels=[chart_number(value) if value else "" for value in values],
             padding=3,
             fontsize=9,
         )
 
-    ax.set_title("Registered Projects per Quarter by Origin", loc="left", fontweight="bold")
-    ax.set_xlabel("Registration quarter")
-    ax.set_ylabel("Distinct projects")
+    ax.set_title(tr("Registrierte Projekte nach Herkunft", "Registered Projects by Origin"), loc="left", fontweight="bold")
+    ax.set_xlabel(tr("Registrierungsquartal", "Registration quarter"))
+    ax.set_ylabel(tr("Anzahl eindeutiger Projekte", "Distinct projects"))
     ax.set_xticks(positions, labels)
     ax.yaxis.set_major_locator(MaxNLocator(integer=True))
     ax.set_ylim(0, max(1, counts.to_numpy().max() * 1.18))
@@ -677,11 +778,11 @@ def plot_data_services_per_quarter(projects: pd.DataFrame, output_dir: Path) -> 
     fig, ax = plt.subplots(figsize=(figure_width, 5))
 
     bars = ax.bar(labels, counts.to_numpy(), width=0.72)
-    ax.bar_label(bars, padding=3, fontsize=9)
+    ax.bar_label(bars, fmt=chart_number, padding=3, fontsize=11.5)
 
-    ax.set_title("Data Services per Registration Quarter", loc="left", fontweight="bold")
-    ax.set_xlabel("Registration quarter")
-    ax.set_ylabel("Number of data services")
+    ax.set_title(tr("Datenservices", "Data Services"), loc="left", fontweight="bold")
+    ax.set_xlabel(tr("Registrierungsquartal", "Registration quarter"))
+    ax.set_ylabel(tr("Anzahl Datenservices", "Number of data services"))
     ax.yaxis.set_major_locator(MaxNLocator(integer=True))
     ax.set_ylim(0, max(1, counts.max() * 1.18))
     ax.set_axisbelow(True)
@@ -716,18 +817,18 @@ def plot_data_services_per_quarter_by_type(projects: pd.DataFrame, output_dir: P
             [position + offset for position in positions],
             values,
             width=width,
-            label=service,
+            label=report_category(service),
         )
         ax.bar_label(
             bars,
-            labels=[f"{value:g}" if value else "" for value in values],
+            labels=[chart_number(value) if value else "" for value in values],
             padding=3,
             fontsize=8,
         )
 
-    ax.set_title("Data Services per Registration Quarter by Type", loc="left", fontweight="bold")
-    ax.set_xlabel("Registration quarter")
-    ax.set_ylabel("Number of data services")
+    ax.set_title(tr("Datenservices nach Typ", "Data Services by Type"), loc="left", fontweight="bold")
+    ax.set_xlabel(tr("Registrierungsquartal", "Registration quarter"))
+    ax.set_ylabel(tr("Anzahl Datenservices", "Number of data services"))
     ax.set_xticks(positions, labels)
     ax.yaxis.set_major_locator(MaxNLocator(integer=True))
     ax.set_ylim(0, max(1, counts.to_numpy().max() * 1.18))
@@ -819,15 +920,16 @@ def plot_unique_people_per_quarter(
         offset = (index - (len(counts.columns) - 1) / 2) * width
         values = counts[role].to_numpy()
         bars = ax.bar(
-            [position + offset for position in positions], values, width=width, label=role
+            [position + offset for position in positions], values, width=width, label=report_category(role)
         )
         ax.bar_label(
-            bars, labels=[str(value) if value else "" for value in values], padding=3, fontsize=9
+            bars, labels=[chart_number(value) if value else "" for value in values], padding=3, fontsize=9
         )
 
-    ax.set_title(f"Unique People per Registration Quarter ({cohort})", loc="left", fontweight="bold")
-    ax.set_xlabel("Registration quarter")
-    ax.set_ylabel("Distinct people")
+    ax.set_title(f"{tr('Beteiligte Personen', 'Unique People')} ({report_cohort(cohort)})",
+                 loc="left", fontweight="bold")
+    ax.set_xlabel(tr("Registrierungsquartal", "Registration quarter"))
+    ax.set_ylabel(tr("Anzahl eindeutiger Personen", "Distinct people"))
     ax.set_xticks(positions, labels)
     ax.yaxis.set_major_locator(MaxNLocator(integer=True))
     ax.set_ylim(0, max(1, counts.to_numpy().max() * 1.18))
@@ -957,13 +1059,13 @@ def plot_project_status_per_quarter(
     for index, category in enumerate(counts.columns):
         offset = (index - (len(counts.columns) - 1) / 2) * width
         values = counts[category].to_numpy()
-        bars = ax.bar([position + offset for position in positions], values, width=width, label=category)
-        ax.bar_label(bars, labels=[str(value) if value else "" for value in values], padding=3, fontsize=9)
+        bars = ax.bar([position + offset for position in positions], values, width=width, label=report_category(category))
+        ax.bar_label(bars, labels=[chart_number(value) if value else "" for value in values], padding=3, fontsize=9)
 
-    ax.set_title(f"Project Status by Registration Quarter (as of {as_of.date()})",
-                 loc="left", fontweight="bold")
-    ax.set_xlabel("Registration quarter (projects with Total Requests > 0)")
-    ax.set_ylabel("Distinct projects")
+    ax.set_title(tr("Projektstatus", "Project Status"), loc="left", fontweight="bold")
+    ax.set_xlabel(tr("Registrierungsquartal (Projekte mit Anfragen)",
+                     "Registration quarter (projects with requests)"))
+    ax.set_ylabel(tr("Anzahl eindeutiger Projekte", "Distinct projects"))
     ax.set_xticks(positions, labels)
     ax.yaxis.set_major_locator(MaxNLocator(integer=True))
     ax.set_ylim(0, max(1, counts.to_numpy().max() * 1.18))
@@ -1025,18 +1127,21 @@ def plot_completed_project_duration_per_quarter(projects: pd.DataFrame, output_d
         for index, (position, _) in enumerate(nonempty):
             median = stats.loc[quarters[position], "Median days"]
             whisker_top = max(boxes["whiskers"][2 * index + 1].get_ydata())
-            label_y = min(float(whisker_top) + 10, 705)
+            label_y = min(float(whisker_top) + 10, 690)
             ax.text(
-                position, label_y, f"{median:g}",
+                position, label_y, chart_number(median),
                 ha="center", va="bottom", fontsize=9, fontweight="bold", color="C1",
             )
     else:
-        ax.text(0.5, 0.5, "No completed projects with valid duration", transform=ax.transAxes,
+        ax.text(0.5, 0.5, tr("Keine abgeschlossenen Projekte mit gültiger Laufzeit",
+                               "No completed projects with valid duration"), transform=ax.transAxes,
                 ha="center", va="center")
 
-    ax.set_title("Completed Project Duration by Registration Quarter", loc="left", fontweight="bold")
-    ax.set_xlabel("Registration quarter (n = projects with valid duration)")
-    ax.set_ylabel("First Received to Last Activity (days)")
+    ax.set_title(tr("Laufzeit abgeschlossener Projekte", "Duration of Completed Projects"), loc="left", fontweight="bold")
+    ax.set_xlabel(tr("Registrierungsquartal (n = Projekte mit gültiger Laufzeit)",
+                     "Registration quarter (n = projects with valid duration)"))
+    ax.set_ylabel(tr("Erste Anfrage bis letzte Aktivität (Tage)",
+                     "First Received to Last Activity (days)"))
     ax.set_xticks(positions, labels)
     ax.set_xlim(-0.5, len(quarters) - 0.5)
     # Limit only the visible range, not the underlying duration statistics.
@@ -1087,14 +1192,14 @@ def summarize_overview_metric(
 
     before, current = means[1], means[2]
     tone = "neutral"
-    trend = "n/a"
+    trend = tr("k. A.", "n/a")
     if pd.notna(before) and pd.notna(current):
         diff = current - before
         if abs(diff) < 1e-9:
             trend = "0%"
         else:
             arrow = "↑" if diff > 0 else "↓"
-            trend = f"{arrow} {(diff / before) * 100:+.0f}%" if before else f"{arrow} new"
+            trend = f"{arrow} {(diff / before) * 100:+.0f}%" if before else f"{arrow} {tr('neu', 'new')}"
             if direction:
                 tone = "good" if direction * diff > 0 else "bad"
 
@@ -1139,27 +1244,32 @@ def build_overview_summary_rows(
         })
 
     # 01–02: All is identical to the overall registration count.
-    add("Projects", "Registered projects (All)", registered, 1)
+    add("Projects", tr("Registrierte Projekte (alle)", "Registered projects (All)"), registered, 1)
     for category in ("Local", "FDPG"):
-        add("Projects", f"Registered projects ({category})", origin[category], 1)
+        add("Projects", f"{tr('Registrierte Projekte', 'Registered projects')} ({report_category(category)})",
+            origin[category], 1)
 
     # 03–04: total and separate service types.
-    add("Data services", "Data services (Total)", services.sum(axis=1), 1)
+    add("Data services", tr("Datenservices (gesamt)", "Data services (Total)"), services.sum(axis=1), 1)
     for service in services.columns:
-        add("Data services", f"Data services: {service}", services[service], 1)
+        add("Data services", f"{tr('Datenservices', 'Data services')}: {report_category(service)}",
+            services[service], 1)
 
     # 05–06: sum the quarterly distinct-person counts, not a global union.
     for category, data in (("All", people_all), ("Completed", people_completed)):
         for role in data.columns:
-            add(f"People ({category})", f"{role} ({category})", data[role], 1)
+            add(f"People ({category})", f"{report_category(role)} ({report_category(category)})",
+                data[role], 1)
 
     # 07: more ongoing projects are not unambiguously good or bad.
     directions = {"Completed": 1, "Ghost": -1, "Stale": -1, "Ongoing": 0}
     for status in lifecycle.columns:
-        add("Lifecycle", f"Projects: {status}", lifecycle[status], directions.get(status, 0))
+        add("Lifecycle", f"{tr('Projekte', 'Projects')}: {report_category(status)}",
+            lifecycle[status], directions.get(status, 0))
 
     # 08: pool original project-level durations, not boxplot medians.
-    add("Duration", "Completion duration (days)", durations, -1, per_project=True)
+    add("Duration", tr("Projektlaufzeit (Tage)", "Completion duration (days)"),
+        durations, -1, per_project=True)
     return quarters, rows
 
 
@@ -1167,7 +1277,7 @@ def format_overview_value(value: float, *, average: bool = False) -> str:
     """Format counts and averages; distinguish unavailable data from zero."""
     if pd.isna(value):
         return "—"
-    return f"{value:,.1f}" if average else f"{value:,.0f}"
+    return localize_number(f"{value:,.1f}" if average else f"{value:,.0f}")
 
 
 def plot_overview_summary(
@@ -1176,8 +1286,10 @@ def plot_overview_summary(
     """Create a PNG overview of the numeric metrics and their trends."""
     quarters, rows = build_overview_summary_rows(projects, as_of)
     headers = [
-        "Metric", "Sum All", "Sum ≤ 2025", "Sum 2026",
-        "Avg All", "Avg ≤ 2025", "Avg 2026", "2026 trend",
+        tr("Kennzahl", "Metric"), tr("Summe ges.", "Sum All"),
+        tr("Summe ≤ 2025", "Sum ≤ 2025"), tr("Summe 2026", "Sum 2026"),
+        tr("Ø gesamt", "Avg All"), tr("Ø ≤ 2025", "Avg ≤ 2025"),
+        tr("Ø 2026", "Avg 2026"), tr("Trend 2026", "2026 trend"),
     ]
     cells = []
     for row in rows:
@@ -1192,26 +1304,31 @@ def plot_overview_summary(
     fig.patch.set_facecolor("white")
     ax.axis("off")
     ax.set_title(
-        "Usage Overview | Totals, Averages and Trends",
+        tr("Nutzungstrends", "Usage Trends"),
         loc="left", fontsize=18, fontweight="bold", color="#16324A", pad=18,
     )
     prior_count = int((quarters.year <= 2025).sum())
     current_count = int((quarters.year == 2026).sum())
     ax.text(
         0, 0.975,
-        f"Registration cohorts: {quarters[0]}–{quarters[-1]}  |  "
-        f"{len(quarters)} quarters total, {prior_count} through 2025, {current_count} in 2026  |  "
-        f"As of {as_of.date()}",
-        transform=ax.transAxes, ha="left", va="top", fontsize=10, color="#526577",
+        tr(
+            f"Registrierungszeitraum: {quarters[0]}–{quarters[-1]}  |  "
+            f"{len(quarters)} Quartale, {prior_count} bis 2025, {current_count} in 2026  |  "
+            f"Stand: {report_date(as_of)}",
+            f"Registration cohorts: {quarters[0]}–{quarters[-1]}  |  "
+            f"{len(quarters)} quarters, {prior_count} through 2025, {current_count} in 2026  |  "
+            f"As of {report_date(as_of)}",
+        ),
+        transform=ax.transAxes, ha="left", va="top", fontsize=11.5, color="#526577",
     )
 
     table = ax.table(
         cellText=cells, colLabels=headers, cellLoc="right", colLoc="center",
         colWidths=[0.30, 0.09, 0.09, 0.09, 0.09, 0.09, 0.09, 0.16],
-        bbox=[0, 0.18, 1, 0.76],
+        bbox=[0, 0.17, 1, 0.77],
     )
     table.auto_set_font_size(False)
-    table.set_fontsize(8.5)
+    table.set_fontsize(10)
 
     trend_colors = {
         "good": ("#E7F2E9", "#235E39"),
@@ -1249,15 +1366,19 @@ def plot_overview_summary(
         cell.set_linewidth(0.5)
         cell.set_text_props(color="white", weight="bold", ha="left" if j == 0 else "center")
 
-    notes = (
-        "Counts: averages per observed quarter, including zero quarters; person totals sum quarterly distinct counts, not period-wide unique people.\n"
-        "Duration: sum of project-days and mean days per completed project; all valid durations included. Topic word cloud (00) is qualitative and excluded.\n"
-        "Trend: percentage change in averages, 2026 vs through 2025; green/red indicate a favorable/unfavorable direction, not proven quality changes.\n"
-        "Ongoing is neutral. Recent quarters may be incomplete; status and duration reflect the supplied snapshot. — / n/a = no comparable data."
+    notes = tr(
+        "Anzahlen: Ø pro Quartal (inkl. Nullquartale). Personen: Summe je Quartal eindeutiger Personen, keine periodenweite Deduplizierung.\n"
+        "Laufzeit: Summe in Projekttagen, Ø pro abgeschlossenem Projekt. Themenwolke (00) nicht enthalten.\n"
+        "Trend: Ø 2026 gegenüber Ø bis 2025. Grün/Rot = günstige/ungünstige Richtung, kein Qualitätsnachweis. Laufende Projekte neutral.\n"
+        "Jüngste Quartale ggf. unvollständig; Status und Laufzeit aus dem Export. — / k. A. = keine vergleichbaren Daten.",
+        "Counts: averages per quarter, including zero quarters; person totals sum quarterly distinct counts, not period-wide unique people.\n"
+        "Duration: sum in project-days, mean per completed project. Topic word cloud (00) excluded.\n"
+        "Trend: mean 2026 vs through 2025; green/red indicate favorable/unfavorable direction, not proven quality changes. Ongoing is neutral.\n"
+        "Recent quarters may be incomplete; status and duration reflect the export snapshot. — / n/a = no comparable data.",
     )
     ax.text(
         0, 0.015, notes, transform=ax.transAxes, ha="left", va="bottom",
-        fontsize=7.5, color="#526577", linespacing=1.25,
+        fontsize=8.5, color="#526577", linespacing=1.12,
     )
 
     return save_figure(fig, output_dir, "09_overview_summary.png")
@@ -1356,6 +1477,7 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
     args = parse_args()
+    tr("", "")  # Validate the configured language before processing.
 
     # Read each input file once and share the data across visualizations.
     projects = load_projects(args.input_files)
