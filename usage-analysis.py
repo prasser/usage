@@ -164,6 +164,96 @@ def plot_registered_projects_per_quarter(
 
 
 # -----------------------------------------------------------------------------
+# 02 | Registered projects per quarter by origin
+# -----------------------------------------------------------------------------
+
+
+def count_registered_projects_per_quarter_by_origin(
+    projects: pd.DataFrame,
+) -> pd.DataFrame:
+    """Count distinct project acronyms per quarter, overall and by origin."""
+    if "Origin" not in projects.columns:
+        raise ValueError("Missing column: Origin")
+
+    data = projects[[PROJECT_ID_COLUMN, REGISTRATION_COLUMN, "Origin"]].copy()
+    data[REGISTRATION_COLUMN] = pd.to_datetime(
+        data[REGISTRATION_COLUMN], format="mixed", dayfirst=True, errors="coerce"
+    )
+    data[PROJECT_ID_COLUMN] = data[PROJECT_ID_COLUMN].astype("string").str.strip()
+    data["Origin"] = data["Origin"].astype("string").str.strip().str.casefold()
+
+    valid_rows = (
+        data[REGISTRATION_COLUMN].notna()
+        & data[PROJECT_ID_COLUMN].notna()
+        & data[PROJECT_ID_COLUMN].ne("")
+    )
+    data = data.loc[valid_rows].copy()
+    if data.empty:
+        raise ValueError("No projects with a valid ID and registration date found.")
+
+    data["Quarter"] = data[REGISTRATION_COLUMN].dt.to_period("Q")
+    all_quarters = pd.period_range(
+        data["Quarter"].min(), data["Quarter"].max(), freq="Q", name="Quarter"
+    )
+    counts = pd.DataFrame(index=all_quarters)
+
+    for label, origin in (("All", None), ("Local", "local"), ("FDPG", "fdpg")):
+        subset = data if origin is None else data.loc[data["Origin"].eq(origin)]
+        counts[label] = (
+            subset.groupby("Quarter")[PROJECT_ID_COLUMN]
+            .nunique()
+            .reindex(all_quarters, fill_value=0)
+        )
+
+    return counts
+
+
+def plot_registered_projects_per_quarter_by_origin(
+    projects: pd.DataFrame, output_dir: Path
+) -> Path:
+    """Create a grouped bar chart of project registrations by origin."""
+    counts = count_registered_projects_per_quarter_by_origin(projects)
+    LOGGER.info("Distinct projects per quarter by origin:\n%s", counts.to_string())
+
+    labels = [f"{quarter.year} Q{quarter.quarter}" for quarter in counts.index]
+    positions = list(range(len(labels)))
+    figure_width = max(10, min(30, 2.5 + 1.05 * len(counts)))
+    fig, ax = plt.subplots(figsize=(figure_width, 5))
+
+    width = 0.25
+    for index, group in enumerate(counts.columns):
+        offset = (index - (len(counts.columns) - 1) / 2) * width
+        values = counts[group].to_numpy()
+        bars = ax.bar(
+            [position + offset for position in positions],
+            values,
+            width=width,
+            label=group,
+        )
+        ax.bar_label(
+            bars,
+            labels=[str(value) if value else "" for value in values],
+            padding=3,
+            fontsize=9,
+        )
+
+    ax.set_title("Registered Projects per Quarter by Origin", loc="left", fontweight="bold")
+    ax.set_xlabel("Registration quarter")
+    ax.set_ylabel("Distinct projects")
+    ax.set_xticks(positions, labels)
+    ax.yaxis.set_major_locator(MaxNLocator(integer=True))
+    ax.set_ylim(0, max(1, counts.to_numpy().max() * 1.18))
+    ax.set_axisbelow(True)
+    ax.grid(axis="y", alpha=0.25)
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+    ax.legend(loc="upper left", bbox_to_anchor=(1.01, 1), frameon=False)
+    plt.setp(ax.get_xticklabels(), rotation=45, ha="right")
+
+    return save_figure(fig, output_dir, "02_registered_projects_per_quarter_by_origin.png")
+
+
+# -----------------------------------------------------------------------------
 # Execution
 # -----------------------------------------------------------------------------
 
@@ -196,6 +286,7 @@ def main() -> None:
     # Register additional visualization functions here.
     visualizations = [
         plot_registered_projects_per_quarter,
+        plot_registered_projects_per_quarter_by_origin,
     ]
 
     for visualize in visualizations:
