@@ -76,9 +76,36 @@ pass explicit paths when running on another computer.
 | 04 | `04_data_services_per_quarter_by_type.png` | Data services by type |
 | 05 | `05_unique_people_per_quarter_all.png` | Unique people in projects with at least one request |
 | 06 | `06_unique_people_per_quarter_completed.png` | Unique people in completed projects |
+| 07 | `07_project_status_per_quarter.png` | Completed, Ghost and Stale projects with requests |
+| 07 | `07_project_status_per_quarter.csv` | Quarterly lifecycle counts |
+| 08 | `08_completed_project_duration_per_quarter.png` | Duration distributions for completed projects |
+| 08 | `08_completed_project_duration_per_quarter.csv` | Quarterly duration summary statistics |
 
 Quarterly analyses use the project registration date (`Registered`), not the
 date of service delivery or project completion.
+
+### Lifecycle analysis (07–08)
+
+Both visualizations include projects with `Total Requests > 0`. Visualization 07
+counts current status by registration cohort: Completed, Ghost (`Awaiting request`)
+and Stale (last activity strictly more than three calendar months before the reference
+date, excluding Completed and Ghost). Missing or inconsistent activity dates are not
+classified as Stale. `Open Requests` is used for consistency warnings; `Project Status`
+is authoritative. These are snapshot classifications, not historical status counts.
+
+The reference date is taken from the latest YYYY-MM-DD date in the input filenames,
+or today's date if none is present. Override it using `--as-of YYYY-MM-DD`.
+This changes the staleness reference, not the underlying snapshot status.
+
+Visualization 08 measures elapsed calendar days from `First Received` to `Last Activity`
+for completed projects. Invalid or reversed dates are excluded. Boxplots show medians,
+interquartile ranges and individual observations; sample sizes are included.
+Last Activity is a proxy for completion time, not an actual completion timestamp.
+Recent registration cohorts may be biased toward shorter durations because unfinished
+projects are excluded.
+
+For both lifecycle analyses, duplicate project acronyms are resolved using the last
+loaded row (supply overlapping exports oldest first).
 
 ## Updating dependencies
 
