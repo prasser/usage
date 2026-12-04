@@ -1,6 +1,6 @@
 # Usage analysis
 
-Analyze project Excel exports and generate a PowerPoint report on research
+Analyze project and service-request Excel exports and generate a PowerPoint report on research
 activity, service usage, project participants, project status and medical
 research topics.
 
@@ -49,10 +49,17 @@ To analyze a project export:
 python usage-analysis.py projects.xlsx --output-dir output
 ```
 
+To include the individual service requests and generate figures 11–13, supply
+the service export separately:
+
+```bash
+python usage-analysis.py projects.xlsx --service-files data_enablement_service_report_2026-12-03.xlsx --output-dir output
+```
+
 Multiple Excel exports can be combined in one analysis:
 
 ```bash
-python usage-analysis.py projects_1.xlsx projects_2.xlsx --output-dir output
+python usage-analysis.py projects_1.xlsx projects_2.xlsx --service-files services_1.xlsx services_2.xlsx --output-dir output
 ```
 
 When using the virtual environment above, replace `python` with
@@ -60,7 +67,12 @@ When using the virtual environment above, replace `python` with
 
 The script reads the first worksheet of each Excel file. Without command-line
 arguments, it uses the machine-specific paths configured in
-`DEFAULT_INPUT_FILE` and `DEFAULT_OUTPUT_DIR` in `usage-analysis.py`.
+`DEFAULT_INPUT_FILE`, `DEFAULT_SERVICE_INPUT_FILE` and `DEFAULT_OUTPUT_DIR` in
+`usage-analysis.py`. If no service export is supplied and the default service
+file is missing, the report contains only the project-based figures.
+
+The service export must have the columns `Project Acronym`, `Service`,
+`Request Status`, `Created`, `Closed` and `Service Request Link`.
 
 ### Language
 
@@ -76,7 +88,7 @@ underlying calculations. Medical topic terms retain their original language.
 
 ## Results
 
-The output directory contains up to eleven PNG graphics (300 DPI) and a
+The output directory contains up to fourteen PNG graphics (300 DPI) and a
 PowerPoint presentation named `report.pptx`.
 
 | No. | Visualization | Description |
@@ -92,6 +104,9 @@ PowerPoint presentation named `report.pptx`.
 | 08 | `08_completed_project_duration_per_quarter.png` | Distribution of completed-project durations in days, with median values and sample sizes. |
 | 09 | `09_overview_summary.png` | Totals, averages and trends overall, through 2025 and for 2026. |
 | 10 | `10_unique_email_domains.png` | Percentage of unique participant email addresses belonging to @charite.de, @bih-charite.de or other domains. |
+| 11 | `11_service_requests_per_quarter_by_type.png` | Individual service requests by type and creation quarter, including unassigned and other types when present. |
+| 12 | `12_completed_service_duration_per_quarter.png` | Duration from Created to Closed for completed service requests, by creation quarter. |
+| 13 | `13_service_request_status_per_quarter.png` | Completed, Stale and Ongoing service requests by creation quarter. |
 
 ### Configuring the medical word cloud (00)
 
@@ -103,8 +118,8 @@ excluded merely because it contains an excluded word as a substring.
 
 ### Interpreting the results
 
-**Time periods and counts.** Quarterly charts use the project registration date,
-not the date of service delivery or completion. Project and participant counts
+**Time periods and counts.** Figures 01–09 group quarterly data by project registration date,
+while figures 11–13 use the creation date of each service request. Project and participant counts
 are deduplicated within each quarter. Participant counts use email addresses;
 the same person may appear in multiple quarters. Service counts are summed
 across the supplied rows without deduplication.
@@ -136,6 +151,25 @@ durations.
 deduplicated across all projects, regardless of status, request count or
 registration date. Domains are matched exactly, ignoring case. Percentages
 are based on the total number of unique valid email addresses.
+
+**Individual service requests (11–13).** Each request is linked to its project
+using the project acronym, ignoring case. Multiple requests per project are
+counted separately. Repeated nonempty request links use the last loaded record;
+supply overlapping exports oldest first. Requests without a link are retained
+individually, and requests without a matching project are retained with a warning.
+Rows with invalid creation dates are excluded. Blank service types appear as
+Unspecified; unrecognized types appear as Other service.
+
+For service durations, the elapsed time is measured in calendar days from
+Created to Closed, using the same boxplot display and 730-day limit as figure 08.
+Missing or reversed dates are excluded from duration calculations. The explicit
+Open/Closed request status takes precedence; a valid closure date identifies a
+completed request if the status is unknown. Open requests created more than
+three calendar months ago are Stale; newer open requests are Ongoing. As the
+service export has no last-activity date, age since creation is used instead.
+Requests with indeterminate status are excluded from figure 13 with a warning.
+The new request-level metrics are kept separate from the registration-based
+usage trends in figure 09.
 
 ## PowerPoint report
 
