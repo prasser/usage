@@ -1722,6 +1722,66 @@ def plot_service_request_status_per_quarter(
 
 
 # -----------------------------------------------------------------------------
+# 14 | Time to first service
+# -----------------------------------------------------------------------------
+
+
+def time_to_first_service_per_quarter(
+    requests: pd.DataFrame, projects: pd.DataFrame
+) -> tuple[pd.PeriodIndex, pd.Series]:
+    """Measure days from project registration to the first valid service closure."""
+    quarters = count_registered_projects_per_quarter(projects).index
+    completed = requests.loc[service_request_completed_mask(requests), [
+        PROJECT_ID_COLUMN, "Project Registered", "Created", "Closed",
+    ]].copy()
+    completed["_project_key"] = completed[PROJECT_ID_COLUMN].astype("string").str.strip().str.casefold()
+    valid = (
+        completed["_project_key"].notna()
+        & completed["_project_key"].ne("").fillna(False)
+        & completed["Project Registered"].notna()
+        & completed["Closed"].notna()
+        & completed["Closed"].ge(completed["Created"])
+        & completed["Closed"].ge(completed["Project Registered"])
+    )
+    if not valid.all():
+        LOGGER.warning(
+            "Excluding %d completed service request(s) without a valid linked project or closure date",
+            (~valid).sum(),
+        )
+
+    # Only one observation per project, regardless of how many requests closed.
+    first = completed.loc[valid].groupby("_project_key").agg(
+        Registered=("Project Registered", "first"),
+        FirstClosed=("Closed", "min"),
+    )
+    days = (first["FirstClosed"] - first["Registered"]).dt.days
+    durations = pd.Series(
+        days.astype(int).to_numpy(),
+        index=pd.PeriodIndex(first["Registered"].dt.to_period("Q"), name="Quarter"),
+        name="Duration (days)", dtype=int,
+    )
+    return quarters, durations
+
+
+def plot_time_to_first_service_per_quarter(
+    requests: pd.DataFrame, output_dir: Path, *, projects: pd.DataFrame
+) -> RenderedFigure:
+    """Show project-level time to the first completed service by registration quarter."""
+    quarters, durations = time_to_first_service_per_quarter(requests, projects)
+    return plot_quarterly_duration_boxplots(
+        quarters, durations, output_dir,
+        title=tr("Zeit bis zur ersten Serviceleistung", "Time to first service"),
+        xlabel=tr("Registrierungsquartal (n = Projekte mit abgeschlossener Serviceleistung)",
+                  "Registration quarter (n = projects with a completed service)"),
+        ylabel=tr("Registrierung bis erster Serviceabschluss (Tage)",
+                  "Registration to first service closure (days)"),
+        empty_message=tr("Keine Projekte mit gültiger Laufzeit bis zur ersten Serviceleistung",
+                         "No projects with valid time to first service"),
+        filename="14_time_to_first_service_per_quarter.png",
+    )
+
+
+# -----------------------------------------------------------------------------
 # PowerPoint report
 # -----------------------------------------------------------------------------
 
@@ -1832,7 +1892,7 @@ def main() -> None:
         service_files = [DEFAULT_SERVICE_INPUT_FILE]
     requests = load_service_requests(service_files, projects) if service_files else None
     if requests is None:
-        LOGGER.warning("No service export provided or found at %s; skipping figures 11–13",
+        LOGGER.warning("No service export provided or found at %s; skipping figures 11–14",
                        DEFAULT_SERVICE_INPUT_FILE)
 
     # Register additional visualization functions here.
@@ -1862,6 +1922,7 @@ def main() -> None:
             plot_service_requests_by_type,
             plot_completed_service_duration_per_quarter,
             partial(plot_service_request_status_per_quarter, as_of=as_of),
+            partial(plot_time_to_first_service_per_quarter, projects=projects),
         ]
         expected += len(service_visualizations)
         for visualize in service_visualizations:
