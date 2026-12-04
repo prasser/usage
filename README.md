@@ -49,7 +49,7 @@ To analyze a project export:
 python usage-analysis.py projects.xlsx --output-dir output
 ```
 
-To include the individual service requests and generate figures 11–13, supply
+To include the individual service requests and generate figures 11–14, supply
 the service export separately:
 
 ```bash
@@ -88,7 +88,7 @@ underlying calculations. Medical topic terms retain their original language.
 
 ## Results
 
-The output directory contains up to fourteen PNG graphics (300 DPI) and a
+The output directory contains up to fifteen PNG graphics (300 DPI) and a
 PowerPoint presentation named `report.pptx`.
 
 | No. | Visualization | Description |
@@ -107,6 +107,7 @@ PowerPoint presentation named `report.pptx`.
 | 11 | `11_service_requests_per_quarter_by_type.png` | Individual service requests by type and creation quarter, including unassigned and other types when present. |
 | 12 | `12_completed_service_duration_per_quarter.png` | Duration from Created to Closed for completed service requests, by creation quarter. |
 | 13 | `13_service_request_status_per_quarter.png` | Completed, Stale and Ongoing service requests by creation quarter. |
+| 14 | `14_time_to_first_service_per_quarter.png` | Days from project registration to the earliest completed service closure, by project registration quarter. |
 
 ### Configuring the medical word cloud (00)
 
@@ -119,7 +120,8 @@ excluded merely because it contains an excluded word as a substring.
 ### Interpreting the results
 
 **Time periods and counts.** Figures 01–09 group quarterly data by project registration date,
-while figures 11–13 use the creation date of each service request. Project and participant counts
+while figures 11–13 use the creation date of each service request. Figure 14 uses
+project registration quarters. Project and participant counts
 are deduplicated within each quarter. Participant counts use email addresses;
 the same person may appear in multiple quarters. Service counts are summed
 across the supplied rows without deduplication.
@@ -170,6 +172,15 @@ service export has no last-activity date, age since creation is used instead.
 Requests with indeterminate status are excluded from figure 13 with a warning.
 The new request-level metrics are kept separate from the registration-based
 usage trends in figure 09.
+
+**Time to first service (14).** For each project with at least one valid
+completed service request, the earliest valid closure date is compared with
+the project's registration date. Each project contributes one duration,
+regardless of how many services were completed. Requests without a linked
+registration date or with missing or reversed dates are excluded. Results
+use the same boxplots, median labels, sample sizes and 730-day display limit
+as figure 12. Projects need not themselves be completed; projects without
+a valid completed request do not contribute a duration.
 
 ## PowerPoint report
 
