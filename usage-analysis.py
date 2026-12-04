@@ -280,7 +280,40 @@ TOPIC_SPACY_MODEL = "de_core_news_sm"
 TOPIC_NER_MODEL = "HUMADEX/german_medical_ner"
 TOPIC_EMBEDDING_MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 
-# Numerical thresholds only: no manually curated stop words, synonyms or topics.
+# Exclude generic or methodological terms from the medical topic word cloud.
+# Extend this list with individual words or complete phrases as needed.
+TOPIC_EXCLUDED_TERMS = [
+    "Analyse",
+    "Anlage",
+    "Artificial Intelligence",
+    "Auswertung",
+    "Beobachtungsstudie",
+    "Bidirektionale Schnittstelle",
+    "Cross-sectoral",
+    "Datum",
+    "Evaluation",
+    "Klinischen Daten",
+    "Multimodal",
+    "Of patients",
+    "Pseudonymisierung",
+    "Retrospektive Analyse",
+    "Retrospektive Auswertung",
+    "Retrospektive Datenanalyse",
+    "Retrospektive Studie",
+    "Risikofaktor",
+    "Risikoscor",
+    "Risikostratifizierung",
+    "Routinedatenanalys",
+    "Studie",
+    "Untersuchung",
+    "Validierung",
+    "Veränderung",
+    "With",
+    "Zentral",
+    "Outcomes",
+]
+
+# Numerical thresholds for automatic medical topic extraction and merging.
 TOPIC_MIN_NER_CONFIDENCE = 0.65
 TOPIC_MERGE_SIMILARITY = 0.96
 
@@ -333,6 +366,18 @@ def topic_candidate(span):
         label = span[0].lemma_ or surface
     label = label[0].upper() + label[1:]
     return key, label
+
+
+def topic_exclusion_keys(nlp) -> set[str]:
+    """Normalize configured exclusions, including their linguistic variants."""
+    keys = {topic_key(term) for term in TOPIC_EXCLUDED_TERMS}
+    for doc in nlp.pipe(TOPIC_EXCLUDED_TERMS, batch_size=32):
+        # Use the same linguistic normalization as the extracted candidates.
+        candidate = topic_candidate(doc[:])
+        if candidate is not None:
+            key, label = candidate
+            keys.update((key, topic_key(label)))
+    return keys - {""}
 
 
 def merge_similar_medical_topics(terms: dict, encoder) -> list[dict]:
@@ -426,6 +471,7 @@ def medical_topic_frequencies(projects: pd.DataFrame, nlp, medical_ner, encoder)
 
     texts = [record[2] for record in records]
     LOGGER.info("Extracting medical entities from %d text fields", len(texts))
+    excluded_keys = topic_exclusion_keys(nlp)
     candidates = []
     for record, doc, entities in zip(
         records, nlp.pipe(texts, batch_size=32), medical_ner(texts, batch_size=8)
@@ -440,6 +486,9 @@ def medical_topic_frequencies(projects: pd.DataFrame, nlp, medical_ner, encoder)
             if candidate is None:
                 continue
             key, label = candidate
+            # Match complete normalized terms, not arbitrary substrings.
+            if excluded_keys.intersection((key, topic_key(label), topic_key(span.text))):
+                continue
             candidates.append((
                 identity, is_title, key, label, span.sent.text,
                 confidence, entity["entity_group"]
