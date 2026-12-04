@@ -81,7 +81,7 @@ PowerPoint presentation named `report.pptx`.
 
 | No. | Visualization | Description |
 | --- | --- | --- |
-| 00 | `00_medical_topic_wordcloud.png` | Medical research topics extracted from project titles and descriptions. |
+| 00 | `00_medical_topic_wordcloud.png` | Medical research topics extracted from project titles and descriptions, excluding configured generic terms. |
 | 01 | `01_registered_projects_per_quarter.png` | Number of distinct registered projects per quarter. |
 | 02 | `02_registered_projects_per_quarter_by_origin.png` | Registered projects by origin: All, Local and External (FDPG). |
 | 03 | `03_data_services_per_quarter.png` | Total number of service activities per quarter. |
@@ -92,6 +92,14 @@ PowerPoint presentation named `report.pptx`.
 | 08 | `08_completed_project_duration_per_quarter.png` | Distribution of completed-project durations in days, with median values and sample sizes. |
 | 09 | `09_overview_summary.png` | Totals, averages and trends overall, through 2025 and for 2026. |
 | 10 | `10_unique_email_domains.png` | Percentage of unique participant email addresses belonging to @charite.de, @bih-charite.de or other domains. |
+
+### Configuring the medical word cloud (00)
+
+Edit `TOPIC_EXCLUDED_TERMS` in `usage-analysis.py` to omit additional generic
+or methodological terms. The list supports individual words and complete
+phrases, matches normalized terms and their linguistic variants without
+regard to capitalization, and filters them before ranking. A term is not
+excluded merely because it contains an excluded word as a substring.
 
 ### Interpreting the results
 
