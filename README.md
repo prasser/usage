@@ -97,9 +97,9 @@ PowerPoint presentation named `report.pptx`.
 | 01 | `01_registered_projects_per_quarter.png` | Project · Registered | Distinct project registrations by quarter. |
 | 02 | `02_registered_projects_per_quarter_by_origin.png` | Project · Registered | Project registrations by origin (All, Local, External). |
 | 03 | `03_unique_people_per_quarter_all.png` | Project · Registered | Unique PIs, team members and combined participants in projects with at least one request. |
-| 04 | `04_unique_people_per_quarter_completed.png` | Project · Registered | Unique participants in completed projects, regardless of request count. |
+| 04 | `04_unique_people_per_quarter_completed.png` | Project · Last Activity | Unique participants in completed projects, regardless of request count. |
 | 05 | `05_project_status_per_quarter.png` | Project · Registered | Current project status by registration cohort. |
-| 06 | `06_completed_project_duration_per_quarter.png` | Project · Registered | Completed-project duration distributions in days. |
+| 06 | `06_completed_project_duration_per_quarter.png` | Project · Last Activity | Completed-project duration distributions in days. |
 | 07 | `07_time_to_first_service_per_quarter.png` | Project · Registered | Time from project registration to the first completed service. |
 | 08 | `08_data_services_per_quarter.png` | Project · Registered | Total service activities from project-level counts. |
 | 09 | `09_data_services_per_quarter_by_type.png` | Project · Registered | Service activities by type from project-level counts. |
@@ -109,7 +109,7 @@ PowerPoint presentation named `report.pptx`.
 | 13 | `13_completed_service_requests_per_quarter_by_type.png` | Service · Closed | Closed service requests by type and closure quarter. |
 | 14 | `14_completed_service_requests_per_quarter_by_type_combined.png` | Service · Closed | Same closure-based counts, with Delivery and Re-Ident combined. |
 | 15 | `15_service_request_status_per_quarter.png` | Service · Created | Current service request status by creation cohort. |
-| 16 | `16_completed_service_duration_per_quarter.png` | Service · Created | Completed service duration distributions from Created to Closed. |
+| 16 | `16_completed_service_duration_per_quarter.png` | Service · Closed | Completed service duration distributions from Created to Closed. |
 | 17 | `17_unique_email_domains.png` | Overall | Percentage of unique participant email addresses by domain. |
 | 18 | `18_overview_summary.png` | Project and Service | Totals, averages and trends for all quarterly variants, with separate project and service time axes. |
 
@@ -123,23 +123,28 @@ excluded merely because it contains an excluded word as a substring.
 
 ### Interpreting the results
 
-**Time anchors.** Quarterly chart and slide titles identify the source of
-the time axis: project registration (`Registered`), service creation
-(`Created`) or service closure (`Closed`). These are different views of
-activity, not interchangeable time series. The word cloud and email-domain
+**Time anchors.** Quarterly chart and slide titles identify only the source
+of the time axis (Project or Service). The x-axis specifies the actual
+quarter. General or mixed-status project analyses use `Registered`; general
+or mixed-status service analyses use `Created`. Analyses restricted to
+completed projects or services use the completion quarter: `Last Activity`
+for completed projects (the project export has no dedicated completion date)
+and `Closed` for completed service requests. The word cloud and email-domain
 distribution do not use a quarterly time anchor.
 
 **Projects (01–06).** Project and participant counts are deduplicated within
-each registration quarter; participant identities are based on email
-addresses. Completed, Stale and Ongoing project statuses require at least
+the applicable quarter; participant identities are based on email addresses.
+Figure 04 uses the completion quarter of completed projects; missing
+completion dates are excluded. Completed, Stale and Ongoing project statuses require at least
 one request. Projects awaiting input are included regardless of request
 count. Stale projects are neither completed nor awaiting input and have had
 no activity for more than three calendar months as of the analysis date.
 Other known statuses with requests are classified as Ongoing if not Stale,
 including cases with missing or inconsistent activity dates. Project duration
 uses First Received to Last Activity as a proxy for completion and includes
-only completed projects with requests and valid dates. Figures 05 and 06
-use the last loaded record per project acronym.
+only completed projects with requests and valid dates, grouped by the
+quarter of Last Activity. Figures 05 and 06 use the last loaded record per
+project acronym.
 
 **Time to first service (07).** The earliest valid completed service closure
 is compared with the registration date of its linked project. Each eligible
@@ -167,7 +172,7 @@ if the status is unknown. Open requests created more than three calendar
 months ago are Stale; newer open requests are Ongoing. Creation age is a
 proxy because the export has no last-activity date. Indeterminate statuses
 are excluded with a warning. Service duration is measured from Created to
-Closed, excluding missing or reversed dates.
+Closed, grouped by closure quarter, excluding missing or reversed dates.
 
 **Duration charts (06, 07, 16).** Boxplots show medians and sample sizes;
 the display is limited to 730 days without truncating the underlying
@@ -179,9 +184,9 @@ registration date. Domains are matched exactly, ignoring case. Percentages
 use all unique valid addresses as the denominator.
 
 **Usage trends (18).** The final overview summarizes all quarterly metrics
-in two panels, separating project registration and service time anchors.
-Within the service panel, creation and closure counts have their own
-observed quarter ranges. Totals and quarterly averages (including zero
+in two panels, separating project and service time anchors. General metrics
+use registration or creation quarters; completion-only metrics use their
+own observed completion-quarter ranges. Totals and quarterly averages (including zero
 quarters) are shown overall, through 2025 and for 2026. Duration averages
 are per completed project or service, not per quarter; their totals are
 project-days or service-days. The combined Delivery/Re-Ident line is an
