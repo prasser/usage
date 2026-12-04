@@ -283,6 +283,10 @@ TOPIC_EMBEDDING_MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L1
 # Exclude generic or methodological terms from the medical topic word cloud.
 # Extend this list with individual words or complete phrases as needed.
 TOPIC_EXCLUDED_TERMS = [
+    "Therapie",
+    "HDP",
+    "Versorgung",
+    "Behandlung",
     "Analyse",
     "Anlage",
     "Artificial Intelligence",
