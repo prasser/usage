@@ -247,8 +247,8 @@ def report_time_title(title: str, anchor: str, *, merged: bool = False) -> str:
     """Identify the source of the quarterly time anchor in the chart and slide title."""
     anchor_labels = {
         "project": tr("Zeitpunkt: Projekt", "Time anchor: Project"),
-        "created": tr("Zeitpunkt: Service (Erstellung)", "Time anchor: Service (Created)"),
-        "closed": tr("Zeitpunkt: Service (Abschluss)", "Time anchor: Service (Closed)"),
+        "created": tr("Zeitpunkt: Service", "Time anchor: Service"),
+        "closed": tr("Zeitpunkt: Service", "Time anchor: Service"),
     }
     if merged:
         title += tr(" (kombiniert)", " (combined)")
@@ -1044,36 +1044,52 @@ def extract_email_addresses(value: object) -> set[str]:
     return addresses
 
 
+def quarter_span(values: pd.Series) -> pd.PeriodIndex:
+    """Return the inclusive span of observed valid quarters, or an empty timeline."""
+    valid = values.dropna()
+    if valid.empty:
+        return pd.PeriodIndex([], freq="Q", name="Quarter")
+    return pd.period_range(valid.min(), valid.max(), freq="Q", name="Quarter")
+
+
 def count_unique_people_per_quarter(
-    projects: pd.DataFrame, selection: pd.Series
+    projects: pd.DataFrame, selection: pd.Series, *,
+    date_column: str = REGISTRATION_COLUMN,
 ) -> pd.DataFrame:
-    """Count unique people within each registration quarter and selected cohort."""
+    """Count unique people by the applicable project registration or completion quarter."""
     pi_column = "Principal Investigator"
     team_column = "Project Team"
-    required = [REGISTRATION_COLUMN, pi_column, team_column]
+    required = [date_column, pi_column, team_column]
     missing = [column for column in required if column not in projects.columns]
     if missing:
         raise ValueError(f"Missing columns: {', '.join(missing)}")
 
     data = projects[required].copy()
-    data[REGISTRATION_COLUMN] = pd.to_datetime(
-        data[REGISTRATION_COLUMN], format="mixed", dayfirst=True, errors="coerce"
+    data[date_column] = pd.to_datetime(
+        data[date_column], format="mixed", dayfirst=True, errors="coerce"
     )
-    data["Quarter"] = data[REGISTRATION_COLUMN].dt.to_period("Q")
+    data["Quarter"] = data[date_column].dt.to_period("Q")
     valid_dates = data["Quarter"].notna()
-    if not valid_dates.all():
-        LOGGER.warning("Skipping %d row(s) with invalid registration dates", (~valid_dates).sum())
-    if not valid_dates.any():
-        raise ValueError("No valid registration dates found.")
+    eligible = selection.fillna(False)
+    if date_column == REGISTRATION_COLUMN:
+        # Keep the original registration timeline for the all-project cohort.
+        timeline = data["Quarter"]
+        invalid = ~valid_dates
+        if not valid_dates.any():
+            raise ValueError("No valid registration dates found.")
+    else:
+        # The project export has no separate completion date; Last Activity
+        # is the completion proxy for the explicitly completed cohort.
+        timeline = data.loc[eligible, "Quarter"]
+        invalid = eligible & ~valid_dates
+    if invalid.any():
+        LOGGER.warning("Skipping %d row(s) with invalid %s dates", invalid.sum(), date_column)
 
-    # Use the same timeline for both cohorts, including quarters with no matches.
-    all_quarters = pd.period_range(
-        data["Quarter"].min(), data["Quarter"].max(), freq="Q", name="Quarter"
-    )
+    all_quarters = quarter_span(timeline)
     counts = pd.DataFrame(
         0, index=all_quarters, columns=["PIs", "Team Members", "PIs + Team Members"], dtype=int
     )
-    selected = data.loc[valid_dates & selection.fillna(False)]
+    selected = data.loc[valid_dates & eligible]
 
     for quarter, group in selected.groupby("Quarter"):
         pis = {email for cell in group[pi_column] for email in extract_email_addresses(cell)}
@@ -1087,7 +1103,8 @@ def plot_unique_people_per_quarter(
     counts: pd.DataFrame, output_dir: Path, cohort: str, filename: str
 ) -> RenderedFigure:
     """Plot the three unique-person counts as grouped bars."""
-    LOGGER.info("Unique people per registration quarter (%s):\n%s", cohort, counts.to_string())
+    LOGGER.info("Unique people per %s quarter (%s):\n%s",
+                "completion" if cohort == "Completed" else "registration", cohort, counts.to_string())
     labels = [f"{quarter.year} Q{quarter.quarter}" for quarter in counts.index]
     positions = list(range(len(labels)))
     figure_width = max(10, min(30, 2.5 + 1.05 * len(counts)))
@@ -1106,11 +1123,12 @@ def plot_unique_people_per_quarter(
 
     ax.set_title(report_time_title(f"{tr('Beteiligte Personen', 'Unique People')} ({report_cohort(cohort)})", "project"),
                  loc="left", fontweight="bold")
-    ax.set_xlabel(tr("Registrierungsquartal", "Registration quarter"))
+    ax.set_xlabel(tr("Abschlussquartal", "Completion quarter") if cohort == "Completed"
+                  else tr("Registrierungsquartal", "Registration quarter"))
     ax.set_ylabel(tr("Anzahl eindeutiger Personen", "Distinct people"))
     ax.set_xticks(positions, labels)
     ax.yaxis.set_major_locator(MaxNLocator(integer=True))
-    ax.set_ylim(0, max(1, counts.to_numpy().max() * 1.18))
+    ax.set_ylim(0, max(1, counts.to_numpy().max() * 1.18) if not counts.empty else 1)
     ax.set_axisbelow(True)
     ax.grid(axis="y", alpha=0.25)
     ax.spines["top"].set_visible(False)
@@ -1133,7 +1151,7 @@ def plot_unique_people_per_quarter_all(projects: pd.DataFrame, output_dir: Path)
 def plot_unique_people_per_quarter_completed(projects: pd.DataFrame, output_dir: Path) -> RenderedFigure:
     """Include completed projects, regardless of request count or origin."""
     selection = projects["Project Status"].astype("string").str.strip().str.casefold().eq("completed")
-    counts = count_unique_people_per_quarter(projects, selection)
+    counts = count_unique_people_per_quarter(projects, selection, date_column="Last Activity")
     return plot_unique_people_per_quarter(
         counts, output_dir, "Completed", "04_unique_people_per_quarter_completed.png"
     )
@@ -1256,17 +1274,19 @@ def plot_project_status_per_quarter(
 
 
 def completed_project_durations_per_quarter(projects: pd.DataFrame) -> tuple[pd.PeriodIndex, pd.Series]:
-    """Return elapsed calendar days for completed projects with requests and valid dates."""
+    """Return completed-project durations indexed by project completion quarter."""
     data = prepare_lifecycle_projects(projects)
-    quarters = lifecycle_quarters(data)
     completed = data["Project Status"].eq("completed").fillna(False)
     data = data.loc[completed & data["Total Requests"].gt(0)].copy()
+    # Last Activity is the available proxy for project completion.
+    completion_quarter = data["Last Activity"].dt.to_period("Q")
+    quarters = quarter_span(completion_quarter)
     duration = (data["Last Activity"] - data["First Received"]).dt.days
     valid = duration.notna() & duration.ge(0)
     if not valid.all():
         LOGGER.warning("Excluding %d completed project(s) with missing or reversed start/end dates", (~valid).sum())
     durations = pd.Series(duration.loc[valid].astype(int).to_numpy(),
-                          index=pd.PeriodIndex(data.loc[valid, "Quarter"], name="Quarter"),
+                          index=pd.PeriodIndex(completion_quarter.loc[valid], name="Quarter"),
                           name="Duration (days)", dtype=int)
     return quarters, durations
 
@@ -1336,8 +1356,8 @@ def plot_completed_project_duration_per_quarter(projects: pd.DataFrame, output_d
     return plot_quarterly_duration_boxplots(
         quarters, durations, output_dir,
         title=report_time_title(tr("Laufzeit abgeschlossener Projekte", "Duration of Completed Projects"), "project"),
-        xlabel=tr("Registrierungsquartal (n = Projekte mit gültiger Laufzeit)",
-                  "Registration quarter (n = projects with valid duration)"),
+        xlabel=tr("Abschlussquartal (n = Projekte mit gültiger Laufzeit)",
+                  "Completion quarter (n = projects with valid duration)"),
         ylabel=tr("Erste Anfrage bis letzte Aktivität (Tage)", "First Received to Last Activity (days)"),
         empty_message=tr("Keine abgeschlossenen Projekte mit gültiger Laufzeit",
                          "No completed projects with valid duration"),
@@ -1406,12 +1426,12 @@ def build_overview_summary_rows(
     requested = pd.to_numeric(projects["Total Requests"], errors="coerce").gt(0)
     completed = projects["Project Status"].astype("string").str.strip().str.casefold().eq("completed")
     people_all = count_unique_people_per_quarter(projects, requested)
-    people_completed = count_unique_people_per_quarter(projects, completed)
+    people_completed = count_unique_people_per_quarter(projects, completed, date_column="Last Activity")
     lifecycle = count_project_status_per_quarter(projects, as_of)
     duration_quarters, durations = completed_project_durations_per_quarter(projects)
     indices = [
         registered.index, origin.index, services.index, people_all.index,
-        people_completed.index, lifecycle.index, duration_quarters,
+        lifecycle.index,
     ]
     quarters = pd.period_range(
         min(index.min() for index in indices),
@@ -1445,19 +1465,19 @@ def build_overview_summary_rows(
         group = f"People ({category})"
         for role in data.columns:
             add(project_rows, group, f"{report_category(role)} ({report_category(category)})",
-                data[role], quarters, 1)
+                data[role], data.index if category == "Completed" else quarters, 1)
 
     directions = {"Completed": 1, "Ghost": -1, "Stale": -1, "Ongoing": 0}
     for status in lifecycle.columns:
         add(project_rows, "Lifecycle", f"{tr('Projekte', 'Projects')}: {report_category(status)}",
             lifecycle[status], quarters, directions.get(status, 0))
 
-    add(project_rows, "Duration", tr("Projektlaufzeit (Tage, Ø/Projekt)", "Project duration (days, avg/project)"),
+    add(project_rows, "Project duration", tr("Projektlaufzeit (Tage, Ø/Projekt)", "Project duration (days, avg/project)"),
         durations, duration_quarters, -1, per_observation=True)
     if requests is not None:
         created = requests.loc[requests["Quarter"].notna()].copy()
         first_quarters, first = time_to_first_service_per_quarter(created, projects)
-        add(project_rows, "Duration", tr("Erster Service (Tage, Ø/Projekt)", "First service (days, avg/project)"),
+        add(project_rows, "First service", tr("Erster Service (Tage, Ø/Projekt)", "First service (days, avg/project)"),
             first, first_quarters, -1, per_observation=True)
 
     add_types(project_rows, "Project services", services, quarters)
@@ -1471,7 +1491,7 @@ def build_overview_summary_rows(
         for status in status_counts.columns:
             add(service_rows, "Status", report_category(status), status_counts[status],
                 status_counts.index, directions.get(status, 0))
-        service_quarters, service_durations = completed_service_durations_per_quarter(created)
+        service_quarters, service_durations = completed_service_durations_per_quarter(requests)
         add(service_rows, "Duration", tr("Laufzeit (Tage, Ø/Service)", "Duration (days, avg/service)"),
             service_durations, service_quarters, -1, per_observation=True)
 
@@ -1492,9 +1512,11 @@ def draw_overview_panel(ax, rows: list[dict[str, object]], *, service: bool) -> 
     group_labels = {
         "Projects": tr("Registrierungen", "Registrations"),
         "People (All)": tr("Personen · alle Projekte", "People · all projects"),
-        "People (Completed)": tr("Personen · abgeschlossene Projekte", "People · completed projects"),
+        "People (Completed)": tr("Personen · Abschluss", "People · completion"),
         "Lifecycle": tr("Projektstatus", "Project status"),
-        "Duration": tr("Laufzeit", "Duration"),
+        "Project duration": tr("Projektlaufzeit · Abschluss", "Project duration · completion"),
+        "First service": tr("Erster Service · Registrierung", "First service · registration"),
+        "Duration": tr("Servicelaufzeit · Abschluss", "Service duration · closure"),
         "Project services": tr("Serviceleistungen · Registrierung", "Services · registration"),
         "Created": tr("Serviceleistungen · Erstellung", "Services · creation"),
         "Closed": tr("Serviceleistungen · Abschluss", "Services · closure"),
@@ -1518,8 +1540,6 @@ def draw_overview_panel(ax, rows: list[dict[str, object]], *, service: bool) -> 
         group = row["group"]
         if group != previous_group:
             group_label = group_labels[group]
-            if service and group == "Duration":
-                group_label = tr("Servicelaufzeit · Erstellung", "Service duration · creation")
             cells.append([group_label, "", "", "", "", "", "", ""])
             metadata.append(None)
             previous_group = group
@@ -1732,9 +1752,10 @@ def service_request_completed_mask(requests: pd.DataFrame) -> pd.Series:
 
 
 def completed_service_durations_per_quarter(requests: pd.DataFrame) -> tuple[pd.PeriodIndex, pd.Series]:
-    """Return elapsed calendar days between creation and closure of completed requests."""
-    quarters = service_request_quarters(requests)
+    """Return elapsed calendar days for completed requests, indexed by closure quarter."""
     completed = requests.loc[service_request_completed_mask(requests)]
+    completion_quarter = completed["Closed"].dt.to_period("Q")
+    quarters = quarter_span(completion_quarter)
     duration = (completed["Closed"] - completed["Created"]).dt.days
     valid = duration.notna() & duration.ge(0)
     if not valid.all():
@@ -1744,7 +1765,7 @@ def completed_service_durations_per_quarter(requests: pd.DataFrame) -> tuple[pd.
         )
     durations = pd.Series(
         duration.loc[valid].astype(int).to_numpy(),
-        index=pd.PeriodIndex(completed.loc[valid, "Quarter"], name="Quarter"),
+        index=pd.PeriodIndex(completion_quarter.loc[valid], name="Quarter"),
         name="Duration (days)", dtype=int,
     )
     return quarters, durations
@@ -1753,13 +1774,13 @@ def completed_service_durations_per_quarter(requests: pd.DataFrame) -> tuple[pd.
 def plot_completed_service_duration_per_quarter(
     requests: pd.DataFrame, output_dir: Path
 ) -> RenderedFigure:
-    """Show completed service duration distributions by creation quarter."""
+    """Show completed service duration distributions by closure quarter."""
     quarters, durations = completed_service_durations_per_quarter(requests)
     return plot_quarterly_duration_boxplots(
         quarters, durations, output_dir,
-        title=report_time_title(tr("Laufzeit abgeschlossener Serviceleistungen", "Duration of Completed Services"), "created"),
-        xlabel=tr("Erstellungsquartal (n = Serviceleistungen mit gültiger Laufzeit)",
-                  "Creation quarter (n = services with valid duration)"),
+        title=report_time_title(tr("Laufzeit abgeschlossener Serviceleistungen", "Duration of Completed Services"), "closed"),
+        xlabel=tr("Abschlussquartal (n = Serviceleistungen mit gültiger Laufzeit)",
+                  "Closure quarter (n = services with valid duration)"),
         ylabel=tr("Erstellung bis Abschluss (Tage)", "Created to Closed (days)"),
         empty_message=tr("Keine abgeschlossenen Serviceleistungen mit gültiger Laufzeit",
                          "No completed services with valid duration"),
@@ -2051,7 +2072,7 @@ def main() -> None:
             (plot_completed_service_requests_by_type, requests),
             (partial(plot_completed_service_requests_by_type, merged=True), requests),
             (partial(plot_service_request_status_per_quarter, as_of=as_of), created),
-            (plot_completed_service_duration_per_quarter, created),
+            (plot_completed_service_duration_per_quarter, requests),
         ])
     visualizations.extend([
         (plot_unique_email_domains, projects),
