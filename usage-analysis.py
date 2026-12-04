@@ -151,10 +151,13 @@ def prepare_service_requests(requests: pd.DataFrame, projects: pd.DataFrame) -> 
     data["Quarter"] = data["Created"].dt.to_period("Q")
     invalid = data["Quarter"].isna()
     if invalid.any():
-        LOGGER.warning("Skipping %d service request(s) with invalid Created dates", invalid.sum())
-    data = data.loc[~invalid].copy()
-    if data.empty:
+        LOGGER.warning(
+            "%d service request(s) have invalid Created dates; excluding them from figures 11–14",
+            invalid.sum(),
+        )
+    if not data["Quarter"].notna().any():
         LOGGER.warning("No service requests with a valid Created date found.")
+    # Keep these rows for closure-based counts, which do not require Created.
     LOGGER.info("Prepared %d individual service request(s)", len(data))
     return data
 
@@ -1592,14 +1595,14 @@ def plot_unique_email_domains(projects: pd.DataFrame, output_dir: Path) -> Rende
 
 
 def service_request_quarters(requests: pd.DataFrame) -> pd.PeriodIndex:
-    """Return all calendar quarters covered by valid service creation dates."""
+    """Return all calendar quarters covered by the prepared Quarter column."""
     if requests.empty:
         return pd.PeriodIndex([], freq="Q", name="Quarter")
     return pd.period_range(requests["Quarter"].min(), requests["Quarter"].max(), freq="Q", name="Quarter")
 
 
 def count_service_requests_by_type(requests: pd.DataFrame) -> pd.DataFrame:
-    """Count individual requests by service type and creation quarter."""
+    """Count individual requests by service type and the prepared quarter."""
     quarters = service_request_quarters(requests)
     types = list(SERVICE_TYPES)
     for category in ("Unspecified", "Other service"):
@@ -1782,6 +1785,39 @@ def plot_time_to_first_service_per_quarter(
 
 
 # -----------------------------------------------------------------------------
+# 15 | Completed service requests by closure quarter and type
+# -----------------------------------------------------------------------------
+
+
+def count_completed_service_requests_by_type(requests: pd.DataFrame) -> pd.DataFrame:
+    """Count explicitly closed service requests in their actual closure quarter."""
+    closed = requests["Request Status"].eq("closed").fillna(False)
+    valid = requests["Closed"].notna()
+    if (closed & ~valid).any():
+        LOGGER.warning(
+            "Excluding %d closed service request(s) without a valid Closed date from figure 15",
+            (closed & ~valid).sum(),
+        )
+    data = requests.loc[closed & valid].copy()
+    data["Quarter"] = data["Closed"].dt.to_period("Q")
+    return count_service_requests_by_type(data)
+
+
+def plot_completed_service_requests_by_type(
+    requests: pd.DataFrame, output_dir: Path
+) -> RenderedFigure:
+    """Show completed service counts by actual closure quarter and service type."""
+    counts = count_completed_service_requests_by_type(requests)
+    LOGGER.info("Completed service requests by closure quarter and type:\n%s", counts.to_string())
+    return plot_service_counts(
+        counts, output_dir,
+        title=tr("Abgeschlossene Serviceleistungen nach Typ", "Completed Data Services by Type"),
+        xlabel=tr("Abschlussquartal", "Closure quarter"),
+        filename="15_completed_service_requests_per_quarter_by_type.png",
+    )
+
+
+# -----------------------------------------------------------------------------
 # PowerPoint report
 # -----------------------------------------------------------------------------
 
@@ -1892,7 +1928,7 @@ def main() -> None:
         service_files = [DEFAULT_SERVICE_INPUT_FILE]
     requests = load_service_requests(service_files, projects) if service_files else None
     if requests is None:
-        LOGGER.warning("No service export provided or found at %s; skipping figures 11–14",
+        LOGGER.warning("No service export provided or found at %s; skipping figures 11–15",
                        DEFAULT_SERVICE_INPUT_FILE)
 
     # Register additional visualization functions here.
@@ -1918,15 +1954,17 @@ def main() -> None:
 
     expected = len(visualizations)
     if requests is not None:
+        created_requests = requests.loc[requests["Quarter"].notna()].copy()
         service_visualizations = [
             plot_service_requests_by_type,
             plot_completed_service_duration_per_quarter,
             partial(plot_service_request_status_per_quarter, as_of=as_of),
             partial(plot_time_to_first_service_per_quarter, projects=projects),
         ]
-        expected += len(service_visualizations)
+        expected += len(service_visualizations) + 1
         for visualize in service_visualizations:
-            figures.append(visualize(requests, args.output_dir))
+            figures.append(visualize(created_requests, args.output_dir))
+        figures.append(plot_completed_service_requests_by_type(requests, args.output_dir))
 
     if len(figures) != expected:
         LOGGER.warning("Only %d of %d visualizations were generated; report includes available results only",
