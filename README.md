@@ -49,7 +49,7 @@ To analyze a project export:
 python usage-analysis.py projects.xlsx --output-dir output
 ```
 
-To include the individual service requests and generate figures 11–14, supply
+To include the individual service requests and generate figures 11–15, supply
 the service export separately:
 
 ```bash
@@ -88,7 +88,7 @@ underlying calculations. Medical topic terms retain their original language.
 
 ## Results
 
-The output directory contains up to fifteen PNG graphics (300 DPI) and a
+The output directory contains up to sixteen PNG graphics (300 DPI) and a
 PowerPoint presentation named `report.pptx`.
 
 | No. | Visualization | Description |
@@ -108,6 +108,7 @@ PowerPoint presentation named `report.pptx`.
 | 12 | `12_completed_service_duration_per_quarter.png` | Duration from Created to Closed for completed service requests, by creation quarter. |
 | 13 | `13_service_request_status_per_quarter.png` | Completed, Stale and Ongoing service requests by creation quarter. |
 | 14 | `14_time_to_first_service_per_quarter.png` | Days from project registration to the earliest completed service closure, by project registration quarter. |
+| 15 | `15_completed_service_requests_per_quarter_by_type.png` | Closed service requests by type and actual closure quarter. |
 
 ### Configuring the medical word cloud (00)
 
@@ -121,7 +122,8 @@ excluded merely because it contains an excluded word as a substring.
 
 **Time periods and counts.** Figures 01–09 group quarterly data by project registration date,
 while figures 11–13 use the creation date of each service request. Figure 14 uses
-project registration quarters. Project and participant counts
+project registration quarters. Figure 15 groups by the closure date of each
+completed service request. Project and participant counts
 are deduplicated within each quarter. Participant counts use email addresses;
 the same person may appear in multiple quarters. Service counts are summed
 across the supplied rows without deduplication.
@@ -159,7 +161,7 @@ using the project acronym, ignoring case. Multiple requests per project are
 counted separately. Repeated nonempty request links use the last loaded record;
 supply overlapping exports oldest first. Requests without a link are retained
 individually, and requests without a matching project are retained with a warning.
-Rows with invalid creation dates are excluded. Blank service types appear as
+Rows with invalid creation dates are excluded from figures 11–14. Blank service types appear as
 Unspecified; unrecognized types appear as Other service.
 
 For service durations, the elapsed time is measured in calendar days from
@@ -181,6 +183,12 @@ registration date or with missing or reversed dates are excluded. Results
 use the same boxplots, median labels, sample sizes and 730-day display limit
 as figure 12. Projects need not themselves be completed; projects without
 a valid completed request do not contribute a duration.
+
+**Completed services by type (15).** Only requests with `Request Status = Closed`
+and a valid `Closed` date are counted. The closure date determines the calendar
+quarter, irrespective of creation or project registration date. Multiple closed
+requests for the same project are counted separately, and missing creation dates
+do not disqualify an otherwise valid closed request. Open requests are excluded.
 
 ## PowerPoint report
 
