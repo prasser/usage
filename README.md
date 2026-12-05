@@ -202,6 +202,8 @@ The supplied `template.pptx` determines the report design. Each generated
 graphic is placed on its own slide with the corresponding title, using the
 position and dimensions of the rectangle labeled `Image` on the example slide.
 The original template remains unchanged.
+Slide titles use concise wording and automatically shrink to fit on one line
+within the title placeholder, while retaining the template's styling.
 
 To customize the report, adapt the template's slide design and image rectangle.
 The template must contain one example slide with a title placeholder and an
