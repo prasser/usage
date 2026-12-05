@@ -25,12 +25,18 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import pandas as pd
 from matplotlib.figure import Figure
+from matplotlib.font_manager import FontProperties, findfont
+from matplotlib.textpath import TextToPath
 from matplotlib.container import BarContainer
 from matplotlib.text import Annotation
 from matplotlib.ticker import FuncFormatter, MaxNLocator
 from pptx import Presentation
 from pptx.enum.shapes import MSO_AUTO_SHAPE_TYPE, MSO_SHAPE_TYPE
 from pptx.enum.text import MSO_AUTO_SIZE
+from pptx.opc.constants import RELATIONSHIP_TYPE as RT
+from pptx.oxml import parse_xml
+from pptx.oxml.ns import qn
+from pptx.util import Pt
 
 
 # -----------------------------------------------------------------------------
@@ -251,7 +257,7 @@ def report_time_title(title: str, anchor: str, *, merged: bool = False) -> str:
         "closed": tr("Zeitpunkt: Service", "Time anchor: Service"),
     }
     if merged:
-        title += tr(" (kombiniert)", " (combined)")
+        title += tr(" (komb.)", " (combined)")
     return f"{title} | {anchor_labels[anchor]}"
 
 
@@ -869,7 +875,7 @@ def plot_registered_projects_per_quarter_by_origin(
             fontsize=9,
         )
 
-    ax.set_title(report_time_title(tr("Registrierte Projekte nach Herkunft", "Registered Projects by Origin"), "project"), loc="left", fontweight="bold")
+    ax.set_title(report_time_title(tr("Projekte nach Herkunft", "Projects by Origin"), "project"), loc="left", fontweight="bold")
     ax.set_xlabel(tr("Registrierungsquartal", "Registration quarter"))
     ax.set_ylabel(tr("Anzahl eindeutiger Projekte", "Distinct projects"))
     ax.set_xticks(positions, labels)
@@ -1121,7 +1127,7 @@ def plot_unique_people_per_quarter(
             bars, labels=[chart_number(value) if value else "" for value in values], padding=3, fontsize=9
         )
 
-    ax.set_title(report_time_title(f"{tr('Beteiligte Personen', 'Unique People')} ({report_cohort(cohort)})", "project"),
+    ax.set_title(report_time_title(f"{tr('Personen', 'Unique People')} ({report_cohort(cohort)})", "project"),
                  loc="left", fontweight="bold")
     ax.set_xlabel(tr("Abschlussquartal", "Completion quarter") if cohort == "Completed"
                   else tr("Registrierungsquartal", "Registration quarter"))
@@ -1355,7 +1361,7 @@ def plot_completed_project_duration_per_quarter(projects: pd.DataFrame, output_d
     quarters, durations = completed_project_durations_per_quarter(projects)
     return plot_quarterly_duration_boxplots(
         quarters, durations, output_dir,
-        title=report_time_title(tr("Laufzeit abgeschlossener Projekte", "Duration of Completed Projects"), "project"),
+        title=report_time_title(tr("Projektlaufzeit (abgeschlossen)", "Completed Project Duration"), "project"),
         xlabel=tr("Abschlussquartal (n = Projekte mit gültiger Laufzeit)",
                   "Completion quarter (n = projects with valid duration)"),
         ylabel=tr("Erste Anfrage bis letzte Aktivität (Tage)", "First Received to Last Activity (days)"),
@@ -1778,7 +1784,7 @@ def plot_completed_service_duration_per_quarter(
     quarters, durations = completed_service_durations_per_quarter(requests)
     return plot_quarterly_duration_boxplots(
         quarters, durations, output_dir,
-        title=report_time_title(tr("Laufzeit abgeschlossener Serviceleistungen", "Duration of Completed Services"), "closed"),
+        title=report_time_title(tr("Servicelaufzeit (abgeschlossen)", "Completed Service Duration"), "closed"),
         xlabel=tr("Abschlussquartal (n = Serviceleistungen mit gültiger Laufzeit)",
                   "Closure quarter (n = services with valid duration)"),
         ylabel=tr("Erstellung bis Abschluss (Tage)", "Created to Closed (days)"),
@@ -1887,7 +1893,7 @@ def plot_time_to_first_service_per_quarter(
     quarters, durations = time_to_first_service_per_quarter(requests, projects)
     return plot_quarterly_duration_boxplots(
         quarters, durations, output_dir,
-        title=report_time_title(tr("Zeit bis zur ersten Serviceleistung", "Time to first service"), "project"),
+        title=report_time_title(tr("Zeit bis zum ersten Serviceabschluss", "Time to first service"), "project"),
         xlabel=tr("Registrierungsquartal (n = Projekte mit abgeschlossener Serviceleistung)",
                   "Registration quarter (n = projects with a completed service)"),
         ylabel=tr("Registrierung bis erster Serviceabschluss (Tage)",
@@ -1924,7 +1930,7 @@ def plot_completed_service_requests_by_type(
     counts = count_completed_service_requests_by_type(requests)
     if merged:
         counts = combine_delivery_types(counts)
-    title = report_time_title(tr("Abgeschlossene Serviceleistungen nach Typ", "Completed Data Services by Type"), "closed", merged=merged)
+    title = report_time_title(tr("Serviceabschlüsse nach Typ", "Completed Services by Type"), "closed", merged=merged)
     LOGGER.info("%s:\n%s", title, counts.to_string())
     return plot_service_counts(
         counts, output_dir, title=title, xlabel=tr("Abschlussquartal", "Closure quarter"),
@@ -1935,6 +1941,79 @@ def plot_completed_service_requests_by_type(
 # -----------------------------------------------------------------------------
 # PowerPoint report
 # -----------------------------------------------------------------------------
+
+
+def title_template_font(slide, title) -> tuple[float, str, bool]:
+    """Resolve the title's inherited size and font without changing its design."""
+    paths = (
+        "./p:txBody/a:p[1]/a:r[1]/a:rPr",
+        "./p:txBody/a:p[1]/a:pPr/a:defRPr",
+        "./p:txBody/a:lstStyle/a:lvl1pPr/a:defRPr",
+    )
+    properties = []
+    for path in paths:
+        properties.extend(title._element.xpath(path))
+    layout_title = next(
+        (placeholder for placeholder in slide.slide_layout.placeholders
+         if placeholder.placeholder_format.idx == title.placeholder_format.idx),
+        None,
+    )
+    if layout_title is not None:
+        for path in paths:
+            properties.extend(layout_title._element.xpath(path))
+    master = slide.slide_layout.slide_master
+    properties.extend(master._element.xpath("./p:txStyles/p:titleStyle/a:lvl1pPr/a:defRPr"))
+    size = next((float(prop.get("sz")) / 100 for prop in properties if prop.get("sz")), 28.0)
+    family = next(
+        (font.get("typeface") for prop in properties
+         if (font := prop.find(qn("a:latin"))) is not None and font.get("typeface")),
+        "+mj-lt",
+    )
+    if family in ("+mj-lt", "+mn-lt"):
+        try:
+            theme = parse_xml(master.part.part_related_by(RT.THEME).blob)
+            font_group = "majorFont" if family == "+mj-lt" else "minorFont"
+            fonts = theme.xpath(f".//a:{font_group}/a:latin")
+            family = fonts[0].get("typeface", "DejaVu Sans") if fonts else "DejaVu Sans"
+        except (KeyError, ValueError):
+            family = "DejaVu Sans"
+    italic = next((prop.get("i") in ("1", "true") for prop in properties if prop.get("i") is not None), False)
+    return size, family, italic
+
+
+def fit_single_line_slide_title(slide, title) -> None:
+    """Set an explicit font size that fits the full title on one line."""
+    frame = title.text_frame
+    text = " ".join(frame.paragraphs[0].text.split())
+    template_size, family, italic = title_template_font(slide, title)
+    # Measure with the local fonts used by Matplotlib. Include a conservative
+    # fallback measurement and reserve room for differences in Office rendering.
+    widths = []
+    for font_family in dict.fromkeys((family, "DejaVu Sans")):
+        font = FontProperties(family=font_family, size=100, weight="bold",
+                              style="italic" if italic else "normal")
+        try:
+            font.set_file(findfont(font, fallback_to_default=False))
+        except ValueError:
+            continue
+        width, _, _ = TextToPath().get_text_width_height_descent(text, font, ismath=False)
+        widths.append(width / 100)
+    width_per_point = max(widths, default=max(1, len(text)) * 0.65)
+    # Shape dimensions and margins are in EMUs; one typographic point is
+    # 1/72 inch. The height constraint also keeps the title inside its box.
+    available_width = max(1.0, (title.width - frame.margin_left - frame.margin_right) / 12700)
+    available_height = max(1.0, (title.height - frame.margin_top - frame.margin_bottom) / 12700)
+    size = min(template_size, 0.90 * available_width / max(width_per_point, 0.01),
+               0.85 * available_height / 1.15)
+    size = max(1.0, int(size * 2) / 2)
+    if size < 14:
+        LOGGER.warning("Slide title requires a small font (%.1f pt): %s", size, text)
+    # Disable Office's wrap-based autofit; keep the template's font family,
+    # color, weight and placement, adjusting only the font size.
+    frame.word_wrap = False
+    frame.auto_size = MSO_AUTO_SIZE.NONE
+    for run in frame.paragraphs[0].runs:
+        run.font.size = Pt(size)
 
 
 def create_powerpoint_report(figures: Sequence[RenderedFigure], output_dir: Path) -> Path:
@@ -1980,7 +2059,7 @@ def create_powerpoint_report(figures: Sequence[RenderedFigure], output_dir: Path
             paragraph.add_run().text = figure.title
         for paragraph in title.text_frame.paragraphs[1:]:
             paragraph.clear()
-        title.text_frame.auto_size = MSO_AUTO_SIZE.TEXT_TO_FIT_SHAPE
+        fit_single_line_slide_title(slide, title)
 
         for field in slide._element.xpath('.//a:fld[@type="slidenum"]/a:t'):
             field.text = str(index)
