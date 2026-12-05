@@ -88,7 +88,7 @@ underlying calculations. Medical topic terms retain their original language.
 
 ## Results
 
-The output directory contains up to nineteen PNG graphics (300 DPI) and a
+The output directory contains up to twenty PNG graphics (300 DPI) and a
 PowerPoint presentation named `report.pptx`.
 
 | No. | Visualization | Time anchor | Description |
@@ -99,19 +99,20 @@ PowerPoint presentation named `report.pptx`.
 | 03 | `03_unique_people_per_quarter_all.png` | Project · Registered | Unique PIs, team members and combined participants in projects with at least one request. |
 | 04 | `04_unique_people_per_quarter_completed.png` | Project · Last Activity | Unique participants in completed projects, regardless of request count. |
 | 05 | `05_project_status_per_quarter.png` | Project · Registered | Current project status by registration cohort. |
-| 06 | `06_completed_project_duration_per_quarter.png` | Project · Last Activity | Completed-project duration distributions in days. |
-| 07 | `07_time_to_first_service_per_quarter.png` | Project · Registered | Time from project registration to the first completed service. |
-| 08 | `08_data_services_per_quarter.png` | Project · Registered | Total service activities from project-level counts. |
-| 09 | `09_data_services_per_quarter_by_type.png` | Project · Registered | Service activities by type from project-level counts. |
-| 10 | `10_data_services_per_quarter_by_type_combined.png` | Project · Registered | Same counts, with Delivery and Re-Ident combined. |
-| 11 | `11_service_requests_per_quarter_by_type.png` | Service · Created | Individual service requests by type and creation quarter. |
-| 12 | `12_service_requests_per_quarter_by_type_combined.png` | Service · Created | Same creation-based counts, with Delivery and Re-Ident combined. |
-| 13 | `13_completed_service_requests_per_quarter_by_type.png` | Service · Closed | Closed service requests by type and closure quarter. |
-| 14 | `14_completed_service_requests_per_quarter_by_type_combined.png` | Service · Closed | Same closure-based counts, with Delivery and Re-Ident combined. |
-| 15 | `15_service_request_status_per_quarter.png` | Service · Created | Current service request status by creation cohort. |
-| 16 | `16_completed_service_duration_per_quarter.png` | Service · Closed | Completed service duration distributions from Created to Closed. |
-| 17 | `17_unique_email_domains.png` | Overall | Percentage of unique participant email addresses by domain. |
-| 18 | `18_overview_summary.png` | Project and Service | Totals, averages and trends for all quarterly variants, with separate project and service time axes. |
+| 06 | `06_project_problems_per_quarter.png` | Project · Registered | Completed projects that faded away or were aborted with outstanding service requests. |
+| 07 | `07_completed_project_duration_per_quarter.png` | Project · Last Activity | Completed-project duration distributions in days. |
+| 08 | `08_time_to_first_service_per_quarter.png` | Project · Registered | Time from project registration to the first completed service. |
+| 09 | `09_data_services_per_quarter.png` | Project · Registered | Total service activities from project-level counts. |
+| 10 | `10_data_services_per_quarter_by_type.png` | Project · Registered | Service activities by type from project-level counts. |
+| 11 | `11_data_services_per_quarter_by_type_combined.png` | Project · Registered | Same counts, with Delivery and Re-Ident combined. |
+| 12 | `12_service_requests_per_quarter_by_type.png` | Service · Created | Individual service requests by type and creation quarter. |
+| 13 | `13_service_requests_per_quarter_by_type_combined.png` | Service · Created | Same creation-based counts, with Delivery and Re-Ident combined. |
+| 14 | `14_completed_service_requests_per_quarter_by_type.png` | Service · Closed | Closed service requests by type and closure quarter. |
+| 15 | `15_completed_service_requests_per_quarter_by_type_combined.png` | Service · Closed | Same closure-based counts, with Delivery and Re-Ident combined. |
+| 16 | `16_service_request_status_per_quarter.png` | Service · Created | Current service request status by creation cohort. |
+| 17 | `17_completed_service_duration_per_quarter.png` | Service · Closed | Completed service duration distributions from Created to Closed. |
+| 18 | `18_unique_email_domains.png` | Overall | Percentage of unique participant email addresses by domain. |
+| 19 | `19_overview_summary.png` | Project and Service | Totals, averages and trends for all quarterly variants, with separate project and service time axes. |
 
 ### Configuring the medical word cloud (00)
 
@@ -132,7 +133,7 @@ for completed projects (the project export has no dedicated completion date)
 and `Closed` for completed service requests. The word cloud and email-domain
 distribution do not use a quarterly time anchor.
 
-**Projects (01–06).** Project and participant counts are deduplicated within
+**Projects (01–07).** Project and participant counts are deduplicated within
 the applicable quarter; participant identities are based on email addresses.
 Figure 04 uses the completion quarter of completed projects; missing
 completion dates are excluded. Completed, Stale and Ongoing project statuses require at least
@@ -143,16 +144,25 @@ Other known statuses with requests are classified as Ongoing if not Stale,
 including cases with missing or inconsistent activity dates. Project duration
 uses First Received to Last Activity as a proxy for completion and includes
 only completed projects with requests and valid dates, grouped by the
-quarter of Last Activity. Figures 05 and 06 use the last loaded record per
+quarter of Last Activity. Figures 05–07 use the last loaded record per
 project acronym.
 
-**Time to first service (07).** The earliest valid completed service closure
+**Project problems (06).** Only projects with status Completed are included.
+A project is classified as Aborted (Abgebrochen) if its Open Requests
+count is positive or at least one linked service request is Open. It is
+classified as Faded away (Im Sande verlaufen) if Total Requests is zero
+and no linked service request exists. The categories are mutually exclusive;
+Aborted takes precedence. Missing request counts are not treated as zero.
+If the service export is unavailable, the project export's counters are
+used alone. Each project is counted once in its registration quarter.
+
+**Time to first service (08).** The earliest valid completed service closure
 is compared with the registration date of its linked project. Each eligible
 project contributes one observation, regardless of the number of completed
 requests. Projects without a valid completed service are excluded.
 
-**Service counts (08–14).** Figures 08–10 sum service counts in project-export
-rows, grouped by registration quarter. Figures 11–14 count individual service
+**Service counts (09–15).** Figures 09–11 sum service counts in project-export
+rows, grouped by registration quarter. Figures 12–15 count individual service
 requests by creation or closure quarter. Separate-type and combined-type
 variants are presented together: Delivery and Re-Ident are summed into
 Data and Pseudonym Delivery (Daten- und Pseudonymbereitstellung). Other
@@ -161,7 +171,7 @@ alternative grouping, not an additional service. Blank types are Unspecified
 and unrecognized types are Other service. Closure-based counts include only
 explicitly Closed requests with valid closure dates, even if Created is missing.
 
-**Service status and duration (15–16).** Requests are linked to projects using
+**Service status and duration (16–17).** Requests are linked to projects using
 case-insensitive acronyms. Multiple requests per project count separately.
 Repeated nonempty request links use the last loaded record; supply overlapping
 exports oldest first. Requests without links are retained individually;
@@ -174,16 +184,17 @@ proxy because the export has no last-activity date. Indeterminate statuses
 are excluded with a warning. Service duration is measured from Created to
 Closed, grouped by closure quarter, excluding missing or reversed dates.
 
-**Duration charts (06, 07, 16).** Boxplots show medians and sample sizes;
+**Duration charts (07, 08, 17).** Boxplots show medians and sample sizes;
 the display is limited to 730 days without truncating the underlying
 statistics. Recent completed cohorts may favor shorter durations.
 
-**Email domains (17).** All PI and team email addresses are combined and
+**Email domains (18).** All PI and team email addresses are combined and
 deduplicated across all projects, regardless of status, request count or
 registration date. Domains are matched exactly, ignoring case. Percentages
 use all unique valid addresses as the denominator.
 
-**Usage trends (18).** The final overview summarizes all quarterly metrics
+**Usage trends (19).** The final overview summarizes all quarterly metrics,
+including project problems,
 in two panels, separating project and service time anchors. General metrics
 use registration or creation quarters; completion-only metrics use their
 own observed completion-quarter ranges. Totals and quarterly averages (including zero
