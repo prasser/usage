@@ -243,6 +243,8 @@ def report_category(value: str) -> str:
         "PIs + Team Members": "Projektleitung + Team",
         "Completed": "Abgeschlossen",
         "Ghost": "Input ausstehend",
+        "Faded away": "Im Sande verlaufen",
+        "Aborted": "Abgebrochen",
         "Stale": "Inaktiv (> 3 Monate)",
         "Ongoing": "In Bearbeitung",
     }
@@ -892,7 +894,7 @@ def plot_registered_projects_per_quarter_by_origin(
 
 
 # -----------------------------------------------------------------------------
-# 08 | Data services per registration quarter
+# 09 | Data services per registration quarter
 # -----------------------------------------------------------------------------
 
 
@@ -958,16 +960,17 @@ def plot_data_services_per_quarter(projects: pd.DataFrame, output_dir: Path) -> 
     ax.spines["right"].set_visible(False)
     plt.setp(ax.get_xticklabels(), rotation=45, ha="right")
 
-    return save_figure(fig, output_dir, "08_data_services_per_quarter.png")
+    return save_figure(fig, output_dir, "09_data_services_per_quarter.png")
 
 
 # -----------------------------------------------------------------------------
-# 09–10 | Data services per registration quarter by type
+# 10–11 | Data services per registration quarter by type
 # -----------------------------------------------------------------------------
 
 
 def plot_service_counts(
-    counts: pd.DataFrame, output_dir: Path, *, title: str, xlabel: str, filename: str
+    counts: pd.DataFrame, output_dir: Path, *, title: str, xlabel: str, filename: str,
+    ylabel: str | None = None,
 ) -> RenderedFigure:
     """Render grouped service counts on the supplied quarterly time axis."""
     labels = [f"{quarter.year} Q{quarter.quarter}" for quarter in counts.index]
@@ -997,7 +1000,7 @@ def plot_service_counts(
 
     ax.set_title(title, loc="left", fontweight="bold")
     ax.set_xlabel(xlabel)
-    ax.set_ylabel(tr("Anzahl Serviceleistungen", "Number of data services"))
+    ax.set_ylabel(ylabel if ylabel is not None else tr("Anzahl Serviceleistungen", "Number of data services"))
     ax.set_xticks(positions, labels)
     ax.yaxis.set_major_locator(MaxNLocator(integer=True))
     ax.set_ylim(0, max(1, counts.to_numpy().max() * 1.18) if not counts.empty else 1)
@@ -1022,7 +1025,7 @@ def plot_data_services_per_quarter_by_type(
     LOGGER.info("%s:\n%s", title, counts.to_string())
     return plot_service_counts(
         counts, output_dir, title=title, xlabel=tr("Registrierungsquartal", "Registration quarter"),
-        filename="10_data_services_per_quarter_by_type_combined.png" if merged else "09_data_services_per_quarter_by_type.png",
+        filename="11_data_services_per_quarter_by_type_combined.png" if merged else "10_data_services_per_quarter_by_type.png",
     )
 
 
@@ -1164,7 +1167,7 @@ def plot_unique_people_per_quarter_completed(projects: pd.DataFrame, output_dir:
 
 
 # -----------------------------------------------------------------------------
-# 05–06 | Project lifecycle and completion duration
+# 05–07 | Project lifecycle, problems and completion duration
 # -----------------------------------------------------------------------------
 
 
@@ -1279,6 +1282,61 @@ def plot_project_status_per_quarter(
     return save_figure(fig, output_dir, "05_project_status_per_quarter.png")
 
 
+def count_project_problems_per_quarter(
+    projects: pd.DataFrame, requests: pd.DataFrame | None = None
+) -> pd.DataFrame:
+    """Count two mutually exclusive problem outcomes by project registration.
+
+    Completed projects with outstanding requests are aborted. Completed projects
+    with zero requests and no contrary evidence from the request export faded
+    away. Use the latest project snapshot and count each acronym only once.
+    """
+    data = prepare_lifecycle_projects(projects)
+    quarters = lifecycle_quarters(data)
+    completed = data["Project Status"].eq("completed").fillna(False)
+    has_open = data["Open Requests"].gt(0).fillna(False)
+    has_linked_request = pd.Series(False, index=data.index, dtype=bool)
+
+    if requests is not None:
+        # Use the entire prepared export, including requests without Created.
+        # Neither an open request nor evidence that a request exists depends on
+        # its creation date.
+        keys = requests[PROJECT_ID_COLUMN].astype("string").str.strip().str.casefold()
+        linked = keys.notna() & keys.ne("").fillna(False)
+        open_request = requests["Request Status"].eq("open").fillna(False)
+        has_linked_request = data[PROJECT_ID_COLUMN].isin(keys.loc[linked])
+        has_open = has_open | data[PROJECT_ID_COLUMN].isin(keys.loc[linked & open_request])
+
+    aborted = completed & has_open
+    faded = (
+        completed
+        & data["Total Requests"].eq(0).fillna(False)
+        & ~has_linked_request
+        & ~aborted
+    )
+    counts = pd.DataFrame(index=quarters)
+    for label, selection in (("Faded away", faded), ("Aborted", aborted)):
+        counts[label] = (
+            data.loc[selection].groupby("Quarter").size().reindex(quarters, fill_value=0)
+        )
+    return counts
+
+
+def plot_project_problems_per_quarter(
+    projects: pd.DataFrame, output_dir: Path, *, requests: pd.DataFrame | None = None
+) -> RenderedFigure:
+    """Plot completed projects with no requests or with outstanding requests."""
+    counts = count_project_problems_per_quarter(projects, requests)
+    LOGGER.info("Project problems by registration quarter:\n%s", counts.to_string())
+    return plot_service_counts(
+        counts, output_dir,
+        title=report_time_title(tr("Projekte mit Problemen", "Projects with Problems"), "project"),
+        xlabel=tr("Registrierungsquartal", "Registration quarter"),
+        ylabel=tr("Anzahl eindeutiger Projekte", "Distinct projects"),
+        filename="06_project_problems_per_quarter.png",
+    )
+
+
 def completed_project_durations_per_quarter(projects: pd.DataFrame) -> tuple[pd.PeriodIndex, pd.Series]:
     """Return completed-project durations indexed by project completion quarter."""
     data = prepare_lifecycle_projects(projects)
@@ -1367,12 +1425,12 @@ def plot_completed_project_duration_per_quarter(projects: pd.DataFrame, output_d
         ylabel=tr("Erste Anfrage bis letzte Aktivität (Tage)", "First Received to Last Activity (days)"),
         empty_message=tr("Keine abgeschlossenen Projekte mit gültiger Laufzeit",
                          "No completed projects with valid duration"),
-        filename="06_completed_project_duration_per_quarter.png",
+        filename="07_completed_project_duration_per_quarter.png",
     )
 
 
 # -----------------------------------------------------------------------------
-# 18 | Overview summary
+# 19 | Overview summary
 # -----------------------------------------------------------------------------
 
 
@@ -1477,6 +1535,10 @@ def build_overview_summary_rows(
     for status in lifecycle.columns:
         add(project_rows, "Lifecycle", f"{tr('Projekte', 'Projects')}: {report_category(status)}",
             lifecycle[status], quarters, directions.get(status, 0))
+
+    problems = count_project_problems_per_quarter(projects, requests)
+    for category in problems.columns:
+        add(project_rows, "Lifecycle", report_category(category), problems[category], quarters, -1)
 
     add(project_rows, "Project duration", tr("Projektlaufzeit (Tage, Ø/Projekt)", "Project duration (days, avg/project)"),
         durations, duration_quarters, -1, per_observation=True)
@@ -1631,11 +1693,11 @@ def plot_overview_summary(
                       fontweight="bold", color="#16324A", pad=10)
     draw_overview_panel(axes[0], project_rows, service=False)
     draw_overview_panel(axes[1], service_rows, service=True)
-    return save_figure(fig, output_dir, "18_overview_summary.png")
+    return save_figure(fig, output_dir, "19_overview_summary.png")
 
 
 # -----------------------------------------------------------------------------
-# 17 | Email domain distribution
+# 18 | Email domain distribution
 # -----------------------------------------------------------------------------
 
 
@@ -1702,11 +1764,11 @@ def plot_unique_email_domains(projects: pd.DataFrame, output_dir: Path) -> Rende
         ax.spines["top"].set_visible(False)
         ax.spines["right"].set_visible(False)
 
-    return save_figure(fig, output_dir, "17_unique_email_domains.png")
+    return save_figure(fig, output_dir, "18_unique_email_domains.png")
 
 
 # -----------------------------------------------------------------------------
-# 11–12, 15–16 | Request-level service analyses (Created quarter)
+# 12–13, 16–17 | Request-level service analyses
 # -----------------------------------------------------------------------------
 
 
@@ -1744,7 +1806,7 @@ def plot_service_requests_by_type(
     LOGGER.info("%s:\n%s", title, counts.to_string())
     return plot_service_counts(
         counts, output_dir, title=title, xlabel=tr("Erstellungsquartal", "Creation quarter"),
-        filename="12_service_requests_per_quarter_by_type_combined.png" if merged else "11_service_requests_per_quarter_by_type.png",
+        filename="13_service_requests_per_quarter_by_type_combined.png" if merged else "12_service_requests_per_quarter_by_type.png",
     )
 
 
@@ -1790,7 +1852,7 @@ def plot_completed_service_duration_per_quarter(
         ylabel=tr("Erstellung bis Abschluss (Tage)", "Created to Closed (days)"),
         empty_message=tr("Keine abgeschlossenen Serviceleistungen mit gültiger Laufzeit",
                          "No completed services with valid duration"),
-        filename="16_completed_service_duration_per_quarter.png",
+        filename="17_completed_service_duration_per_quarter.png",
     )
 
 
@@ -1840,12 +1902,12 @@ def plot_service_request_status_per_quarter(
         counts, output_dir,
         title=report_time_title(tr("Serviceleistungsstatus", "Service Request Status"), "created"),
         xlabel=tr("Erstellungsquartal", "Creation quarter"),
-        filename="15_service_request_status_per_quarter.png",
+        filename="16_service_request_status_per_quarter.png",
     )
 
 
 # -----------------------------------------------------------------------------
-# 07 | Time to first service
+# 08 | Time to first service
 # -----------------------------------------------------------------------------
 
 
@@ -1900,12 +1962,12 @@ def plot_time_to_first_service_per_quarter(
                   "Registration to first service closure (days)"),
         empty_message=tr("Keine Projekte mit gültiger Laufzeit bis zur ersten Serviceleistung",
                          "No projects with valid time to first service"),
-        filename="07_time_to_first_service_per_quarter.png",
+        filename="08_time_to_first_service_per_quarter.png",
     )
 
 
 # -----------------------------------------------------------------------------
-# 13–14 | Completed service requests by closure quarter and type
+# 14–15 | Completed service requests by closure quarter and type
 # -----------------------------------------------------------------------------
 
 
@@ -1934,7 +1996,7 @@ def plot_completed_service_requests_by_type(
     LOGGER.info("%s:\n%s", title, counts.to_string())
     return plot_service_counts(
         counts, output_dir, title=title, xlabel=tr("Abschlussquartal", "Closure quarter"),
-        filename="14_completed_service_requests_per_quarter_by_type_combined.png" if merged else "13_completed_service_requests_per_quarter_by_type.png",
+        filename="15_completed_service_requests_per_quarter_by_type_combined.png" if merged else "14_completed_service_requests_per_quarter_by_type.png",
     )
 
 
@@ -2134,6 +2196,7 @@ def main() -> None:
         (plot_unique_people_per_quarter_all, projects),
         (plot_unique_people_per_quarter_completed, projects),
         (partial(plot_project_status_per_quarter, as_of=as_of), projects),
+        (partial(plot_project_problems_per_quarter, requests=requests), projects),
         (plot_completed_project_duration_per_quarter, projects),
     ]
     if requests is not None:
