@@ -225,9 +225,14 @@ proxy because the export has no last-activity date. Indeterminate statuses
 are excluded with a warning. Service duration is measured from Created to
 Closed, grouped by closure quarter, excluding missing or reversed dates.
 
-**Duration charts (07, 14, 15).** Boxplots show medians and sample sizes;
-the display is limited to 730 days without truncating the underlying
-statistics. Recent completed cohorts may favor shorter durations.
+**Duration charts (07, 14, 15).** Boxplots show medians and sample sizes.
+The service duration chart (07) has a 365-day display limit and a legend
+explaining the median (line and numeric label), the interquartile box
+(25th to 75th percentile) and whiskers (extending to the most extreme
+observations within 1.5 interquartile ranges of the box). Outliers are not
+drawn. The two project-related duration charts retain the 730-day limit.
+These limits affect only the visible range, not the underlying statistics.
+Recent completed cohorts may favor shorter durations.
 
 **Email domains (08).** All PI and team email addresses are combined and
 deduplicated across all projects, regardless of status, request count or
