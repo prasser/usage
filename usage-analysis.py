@@ -1574,7 +1574,6 @@ def plot_quarterly_duration_boxplots(
                     tr("Whisker: bis 1,5 × IQR", "Whiskers: up to 1.5 × IQR"),
                 ],
                 loc="upper left", bbox_to_anchor=(1.01, 1), frameon=False,
-                title=tr("Ausreißer ausgeblendet", "Outliers hidden"),
             )
     else:
         ax.text(0.5, 0.5, empty_message, transform=ax.transAxes,
