@@ -32,7 +32,7 @@ from matplotlib.text import Annotation
 from matplotlib.ticker import FuncFormatter, MaxNLocator
 from pptx import Presentation
 from pptx.enum.shapes import MSO_AUTO_SHAPE_TYPE, MSO_SHAPE_TYPE
-from pptx.enum.text import MSO_AUTO_SIZE
+from pptx.enum.text import MSO_AUTO_SIZE, MSO_ANCHOR, PP_ALIGN
 from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 from pptx.oxml import parse_xml
 from pptx.oxml.ns import qn
@@ -185,6 +185,12 @@ def prepare_service_requests(
 # -----------------------------------------------------------------------------
 # Shared visualization utilities
 # -----------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ReportDivider:
+    """A title-only section divider, with no standalone PNG."""
+    title: str
 
 
 @dataclass(frozen=True)
@@ -392,7 +398,7 @@ def save_figure(fig: Figure, output_dir: Path, filename: str) -> RenderedFigure:
 
 
 # -----------------------------------------------------------------------------
-# 00 | Medical research topics (word cloud)
+# 00 | Research topics (word cloud)
 # -----------------------------------------------------------------------------
 
 # Install optional dependencies:
@@ -737,13 +743,13 @@ def plot_medical_topic_wordcloud(projects: pd.DataFrame, output_dir: Path) -> Re
 
     fig, ax = plt.subplots(figsize=(12, 7))
     ax.imshow(cloud, interpolation="bilinear")
-    ax.set_title(tr("Medizinische Forschungsthemen", "Medical Research Topics"), loc="left", fontweight="bold")
+    ax.set_title(tr("Forschungsthemen", "Research Topics"), loc="left", fontweight="bold")
     ax.axis("off")
     return save_figure(fig, output_dir, "00_medical_topic_wordcloud.png")
 
 
 # -----------------------------------------------------------------------------
-# 01 | Registered projects per quarter
+# 10 | Registered projects per quarter
 # -----------------------------------------------------------------------------
 
 
@@ -822,12 +828,12 @@ def plot_registered_projects_per_quarter(
         count_registered_projects_per_quarter(projects), output_dir,
         title=report_time_title(tr("Registrierte Projekte", "Registered Projects"), "project"),
         xlabel=tr("Registrierungsquartal", "Registration quarter"),
-        filename="01_registered_projects_per_quarter.png",
+        filename="10_registered_projects_per_quarter.png",
     )
 
 
 # -----------------------------------------------------------------------------
-# 02–03 | Active projects and projects with service requests
+# 03 and 05 | Active projects and projects with service requests
 # -----------------------------------------------------------------------------
 
 
@@ -900,9 +906,9 @@ def plot_active_projects_per_quarter(
 ) -> RenderedFigure:
     return plot_quarterly_project_counts(
         count_active_projects_per_quarter(projects, as_of), output_dir,
-        title=report_time_title(tr("Aktive Projekte", "Active Projects"), "project"),
+        title=tr("Aktive Projekte im Zeitverlauf", "Active Projects over Time"),
         xlabel=tr("Kalenderquartal", "Calendar quarter"),
-        filename="02_active_projects_per_quarter.png",
+        filename="03_active_projects_per_quarter.png",
     )
 
 
@@ -911,14 +917,14 @@ def plot_projects_with_service_per_quarter(
 ) -> RenderedFigure:
     return plot_quarterly_project_counts(
         count_projects_with_service_per_quarter(projects, requests, as_of), output_dir,
-        title=report_time_title(tr("Projekte mit Service", "Projects with Service"), "created"),
+        title=tr("Projekte mit Serviceleistung im Zeitverlauf", "Projects with Services over Time"),
         xlabel=tr("Erstellungsquartal (Service)", "Service creation quarter"),
-        filename="03_projects_with_service_per_quarter.png",
+        filename="05_projects_with_service_per_quarter.png",
     )
 
 
 # -----------------------------------------------------------------------------
-# 04 | Registered projects per quarter by origin
+# 01 | Registered projects per quarter by origin
 # -----------------------------------------------------------------------------
 
 
@@ -991,7 +997,7 @@ def plot_registered_projects_per_quarter_by_origin(
             fontsize=9,
         )
 
-    ax.set_title(report_time_title(tr("Projekte nach Herkunft", "Projects by Origin"), "project"), loc="left", fontweight="bold")
+    ax.set_title(tr("Neue Projekte im Zeitverlauf", "New Projects over Time"), loc="left", fontweight="bold")
     ax.set_xlabel(tr("Registrierungsquartal", "Registration quarter"))
     ax.set_ylabel(tr("Anzahl eindeutiger Projekte", "Distinct projects"))
     ax.set_xticks(positions, labels)
@@ -1004,11 +1010,11 @@ def plot_registered_projects_per_quarter_by_origin(
     ax.legend(loc="upper left", bbox_to_anchor=(1.01, 1), frameon=False)
     plt.setp(ax.get_xticklabels(), rotation=45, ha="right")
 
-    return save_figure(fig, output_dir, "04_registered_projects_per_quarter_by_origin.png")
+    return save_figure(fig, output_dir, "01_registered_projects_per_quarter_by_origin.png")
 
 
 # -----------------------------------------------------------------------------
-# 11 | Data services per registration quarter
+# 16 | Data services per registration quarter
 # -----------------------------------------------------------------------------
 
 
@@ -1074,17 +1080,17 @@ def plot_data_services_per_quarter(projects: pd.DataFrame, output_dir: Path) -> 
     ax.spines["right"].set_visible(False)
     plt.setp(ax.get_xticklabels(), rotation=45, ha="right")
 
-    return save_figure(fig, output_dir, "11_data_services_per_quarter.png")
+    return save_figure(fig, output_dir, "16_data_services_per_quarter.png")
 
 
 # -----------------------------------------------------------------------------
-# 12–13 | Data services per registration quarter by type
+# 17–18 | Data services per registration quarter by type
 # -----------------------------------------------------------------------------
 
 
 def plot_service_counts(
     counts: pd.DataFrame, output_dir: Path, *, title: str, xlabel: str, filename: str,
-    ylabel: str | None = None,
+    ylabel: str | None = None, label_overrides: dict[str, str] | None = None,
 ) -> RenderedFigure:
     """Render grouped service counts on the supplied quarterly time axis."""
     labels = [f"{quarter.year} Q{quarter.quarter}" for quarter in counts.index]
@@ -1100,7 +1106,7 @@ def plot_service_counts(
             [position + offset for position in positions],
             values,
             width=width,
-            label=report_category(service),
+            label=(label_overrides or {}).get(service, report_category(service)),
             color=f"C{(*SERVICE_TYPES, 'Unspecified', 'Other service').index(service)}"
             if service in (*SERVICE_TYPES, "Unspecified", "Other service")
             else ("C1" if service == MERGED_DELIVERY_TYPE else f"C{index}"),
@@ -1139,12 +1145,12 @@ def plot_data_services_per_quarter_by_type(
     LOGGER.info("%s:\n%s", title, counts.to_string())
     return plot_service_counts(
         counts, output_dir, title=title, xlabel=tr("Registrierungsquartal", "Registration quarter"),
-        filename="13_data_services_per_quarter_by_type_combined.png" if merged else "12_data_services_per_quarter_by_type.png",
+        filename="18_data_services_per_quarter_by_type_combined.png" if merged else "17_data_services_per_quarter_by_type.png",
     )
 
 
 # -----------------------------------------------------------------------------
-# 05–06 | Unique people per quarter
+# 02, 04, 11 | Unique and cumulative people per quarter
 # -----------------------------------------------------------------------------
 
 
@@ -1177,9 +1183,10 @@ def quarter_span(values: pd.Series) -> pd.PeriodIndex:
 
 def count_unique_people_per_quarter(
     projects: pd.DataFrame, selection: pd.Series, *,
-    date_column: str = REGISTRATION_COLUMN,
+    date_column: str = REGISTRATION_COLUMN, cumulative: bool = False,
+    as_of: pd.Timestamp | None = None,
 ) -> pd.DataFrame:
-    """Count unique people by the applicable project registration or completion quarter."""
+    """Count unique people by quarter, optionally carrying forward the actual address sets."""
     pi_column = "Principal Investigator"
     team_column = "Project Team"
     required = [date_column, pi_column, team_column]
@@ -1209,21 +1216,36 @@ def count_unique_people_per_quarter(
         LOGGER.warning("Skipping %d row(s) with invalid %s dates", invalid.sum(), date_column)
 
     all_quarters = quarter_span(timeline)
+    if cumulative and as_of is not None and len(all_quarters):
+        all_quarters = pd.period_range(all_quarters.min(), max(all_quarters.max(), as_of.to_period("Q")),
+                                       freq="Q", name="Quarter")
     counts = pd.DataFrame(
         0, index=all_quarters, columns=["PIs", "Team Members", "PIs + Team Members"], dtype=int
     )
     selected = data.loc[valid_dates & eligible]
 
-    for quarter, group in selected.groupby("Quarter"):
-        pis = {email for cell in group[pi_column] for email in extract_email_addresses(cell)}
-        team = {email for cell in group[team_column] for email in extract_email_addresses(cell)}
+    grouped = {
+        quarter: (
+            {email for cell in group[pi_column] for email in extract_email_addresses(cell)},
+            {email for cell in group[team_column] for email in extract_email_addresses(cell)},
+        )
+        for quarter, group in selected.groupby("Quarter")
+    }
+    pis_seen, team_seen = set(), set()
+    for quarter in all_quarters:
+        pis, team = grouped.get(quarter, (set(), set()))
+        if cumulative:
+            pis_seen.update(pis)
+            team_seen.update(team)
+            pis, team = pis_seen, team_seen
         counts.loc[quarter] = [len(pis), len(team), len(pis | team)]
 
     return counts
 
 
 def plot_unique_people_per_quarter(
-    counts: pd.DataFrame, output_dir: Path, cohort: str, filename: str
+    counts: pd.DataFrame, output_dir: Path, cohort: str, filename: str, *,
+    title: str | None = None,
 ) -> RenderedFigure:
     """Plot the three unique-person counts as grouped bars."""
     LOGGER.info("Unique people per %s quarter (%s):\n%s",
@@ -1244,7 +1266,8 @@ def plot_unique_people_per_quarter(
             bars, labels=[chart_number(value) if value else "" for value in values], padding=3, fontsize=9
         )
 
-    ax.set_title(report_time_title(f"{tr('Personen', 'Unique People')} ({report_cohort(cohort)})", "project"),
+    ax.set_title(title if title is not None else
+                 report_time_title(f"{tr('Personen', 'Unique People')} ({report_cohort(cohort)})", "project"),
                  loc="left", fontweight="bold")
     ax.set_xlabel(tr("Abschlussquartal", "Completion quarter") if cohort == "Completed"
                   else tr("Registrierungsquartal", "Registration quarter"))
@@ -1267,7 +1290,7 @@ def plot_unique_people_per_quarter_all(projects: pd.DataFrame, output_dir: Path)
     selection = pd.to_numeric(projects["Total Requests"], errors="coerce").gt(0)
     counts = count_unique_people_per_quarter(projects, selection)
     return plot_unique_people_per_quarter(
-        counts, output_dir, "All", "05_unique_people_per_quarter_all.png"
+        counts, output_dir, "All", "11_unique_people_per_quarter_all.png"
     )
 
 
@@ -1276,12 +1299,33 @@ def plot_unique_people_per_quarter_completed(projects: pd.DataFrame, output_dir:
     selection = projects["Project Status"].astype("string").str.strip().str.casefold().eq("completed")
     counts = count_unique_people_per_quarter(projects, selection, date_column="Last Activity")
     return plot_unique_people_per_quarter(
-        counts, output_dir, "Completed", "06_unique_people_per_quarter_completed.png"
+        counts, output_dir, "Completed", "02_unique_people_per_quarter_completed.png",
+        title=tr("Nutzende im Zeitverlauf", "Users over Time"),
+    )
+
+
+def count_cumulative_completed_people_per_quarter(
+    projects: pd.DataFrame, as_of: pd.Timestamp
+) -> pd.DataFrame:
+    """Use the same completed-project cohort and completion anchor as Users over Time."""
+    selection = projects["Project Status"].astype("string").str.strip().str.casefold().eq("completed")
+    return count_unique_people_per_quarter(
+        projects, selection, date_column="Last Activity", cumulative=True, as_of=as_of,
+    )
+
+
+def plot_cumulative_completed_people_per_quarter(
+    projects: pd.DataFrame, output_dir: Path, *, as_of: pd.Timestamp
+) -> RenderedFigure:
+    return plot_unique_people_per_quarter(
+        count_cumulative_completed_people_per_quarter(projects, as_of), output_dir, "Completed",
+        "04_cumulative_unique_people_per_quarter.png",
+        title=tr("Kumulierte Nutzende im Zeitverlauf", "Cumulative Users over Time"),
     )
 
 
 # -----------------------------------------------------------------------------
-# 07–09 | Project lifecycle, problems and completion duration
+# 12–14 | Project lifecycle, problems and completion duration
 # -----------------------------------------------------------------------------
 
 
@@ -1393,7 +1437,7 @@ def plot_project_status_per_quarter(
     ax.spines["right"].set_visible(False)
     ax.legend(loc="upper left", bbox_to_anchor=(1.01, 1), frameon=False)
     plt.setp(ax.get_xticklabels(), rotation=45, ha="right")
-    return save_figure(fig, output_dir, "07_project_status_per_quarter.png")
+    return save_figure(fig, output_dir, "12_project_status_per_quarter.png")
 
 
 def count_project_problems_per_quarter(
@@ -1447,7 +1491,7 @@ def plot_project_problems_per_quarter(
         title=report_time_title(tr("Projekte mit Problemen", "Projects with Problems"), "project"),
         xlabel=tr("Registrierungsquartal", "Registration quarter"),
         ylabel=tr("Anzahl eindeutiger Projekte", "Distinct projects"),
-        filename="08_project_problems_per_quarter.png",
+        filename="13_project_problems_per_quarter.png",
     )
 
 
@@ -1539,12 +1583,12 @@ def plot_completed_project_duration_per_quarter(projects: pd.DataFrame, output_d
         ylabel=tr("Erste Anfrage bis letzte Aktivität (Tage)", "First Received to Last Activity (days)"),
         empty_message=tr("Keine abgeschlossenen Projekte mit gültiger Laufzeit",
                          "No completed projects with valid duration"),
-        filename="09_completed_project_duration_per_quarter.png",
+        filename="14_completed_project_duration_per_quarter.png",
     )
 
 
 # -----------------------------------------------------------------------------
-# 21–22 | Overview summaries
+# 09, 23–24 | Main and backup overview summaries
 # -----------------------------------------------------------------------------
 
 
@@ -1808,6 +1852,145 @@ def draw_overview_panel(
             text.set_fontsize(text.get_fontsize() - 0.25)
 
 
+def primary_period_masks(index: pd.PeriodIndex) -> tuple:
+    """Overall, through 2025, 2025 alone, and 2026."""
+    return (index.notna(), index.year <= 2025, index.year == 2025, index.year == 2026)
+
+
+def primary_count_cells(series: pd.Series, *, totals: bool = False) -> list[str]:
+    """Compare period averages, with totals for additive event counts."""
+    cells = []
+    for mask in primary_period_masks(series.index):
+        selected = series.loc[mask].dropna()
+        if selected.empty:
+            cells.append("—")
+        elif totals:
+            cells.append(f"{format_overview_value(selected.sum())} / "
+                         f"{format_overview_value(selected.mean(), average=True)}")
+        else:
+            cells.append(format_overview_value(selected.mean(), average=True))
+    return cells
+
+
+def primary_stock_cells(series: pd.Series) -> list[str]:
+    """Compare cumulative distinct people at period end, never summing stocks."""
+    if series.empty:
+        return ["—"] * 4
+    cells = []
+    for selected in (series, series.loc[series.index.year <= 2025],
+                     series.loc[series.index.year <= 2025],
+                     series.loc[series.index.year <= 2026]):
+        cells.append(format_overview_value(selected.iloc[-1]) if not selected.empty else "—")
+    return cells
+
+
+def build_primary_overview_rows(
+    projects: pd.DataFrame, as_of: pd.Timestamp, requests: pd.DataFrame | None = None
+) -> list[tuple[str, list[str]]]:
+    """Use only the main-section indicators with their original cohort definitions."""
+    rows = []
+    def add(label, series, *, totals=False):
+        rows.append((label, primary_count_cells(series, totals=totals)))
+
+    origin = count_registered_projects_per_quarter_by_origin(projects)
+    flow = tr("Σ / Ø/Q", "Σ / avg/Q")
+    rate = tr("Ø/Q", "avg/Q")
+    for category in origin.columns:
+        add(f"{tr('Neue Projekte', 'New projects')} · {report_category(category)} ({flow})",
+            origin[category], totals=True)
+
+    selection = projects["Project Status"].astype("string").str.strip().str.casefold().eq("completed")
+    people = count_unique_people_per_quarter(projects, selection, date_column="Last Activity")
+    for role in people.columns:
+        add(f"{tr('Nutzende', 'Users')} · {report_category(role)} ({rate})", people[role])
+
+    add(f"{tr('Aktive Projekte', 'Active projects')} ({rate})",
+        count_active_projects_per_quarter(projects, as_of))
+
+    cumulative = count_cumulative_completed_people_per_quarter(projects, as_of)
+    for role in cumulative.columns:
+        rows.append((
+            f"{tr('Kumuliert', 'Cumulative')} · {report_category(role)}",
+            primary_stock_cells(cumulative[role]),
+        ))
+
+    if requests is not None:
+        add(f"{tr('Projekte mit Serviceleistung', 'Projects with services')} ({rate})",
+            count_projects_with_service_per_quarter(projects, requests, as_of))
+        created = requests.loc[requests["Quarter"].notna()].copy()
+        counts = combine_delivery_types(count_service_requests_by_type(created))
+        add(f"{tr('Serviceleistungen gesamt', 'Total services')} ({flow})",
+            counts.sum(axis=1), totals=True)
+        for category in counts.columns:
+            label = primary_service_labels().get(category, report_category(category))
+            add(f"{label} ({flow})", counts[category], totals=True)
+        _, durations = completed_service_durations_per_quarter(requests)
+        add(tr("Servicelaufzeit (Ø Tage/Service)", "Service duration (avg days/service)"), durations)
+    else:
+        for label in (tr("Projekte mit Serviceleistung", "Projects with services"),
+                      tr("Serviceleistungen", "Services"), tr("Servicelaufzeit", "Service duration")):
+            rows.append((label, ["—"] * 4))
+
+    # The overall share uses exactly the email-domain chart's population.
+    # Dated columns use the union of addresses in projects registered in
+    # each period, not the sum or average of quarterly percentages.
+    registered = pd.to_datetime(projects[REGISTRATION_COLUMN], format="mixed",
+                                dayfirst=True, errors="coerce")
+    years = registered.dt.year
+    cohorts = (projects, projects.loc[years.le(2025)], projects.loc[years.eq(2025)],
+               projects.loc[years.eq(2026)])
+    domain_counts = [count_unique_email_domains(cohort) for cohort in cohorts]
+    for category, label in (("@charite.de", "@charite.de"), ("@bih-charite.de", "@bih-charite.de"),
+                            ("Other", "DHZC")):
+        values = []
+        for counts in domain_counts:
+            total = counts.sum()
+            values.append(
+                format_overview_value(100 * counts[category] / total, average=True) + " %"
+                if total else "—"
+            )
+        rows.append((f"{tr('E-Mail-Anteil', 'Email share')} · {label}", values))
+    return rows
+
+
+def plot_primary_overview(
+    projects: pd.DataFrame, output_dir: Path, *, as_of: pd.Timestamp,
+    requests: pd.DataFrame | None = None,
+) -> RenderedFigure:
+    """One compact overview of the main section, with four comparison periods."""
+    rows = build_primary_overview_rows(projects, as_of, requests)
+    fig, ax = plt.subplots(figsize=(12.1, 5.06))
+    ax.axis("off")
+    ax.set_title(tr("Nutzungstrends", "Usage Trends"), loc="left", fontweight="bold")
+    headers = [tr("Kennzahl", "Metric"), tr("Gesamt", "Overall"), "≤ 2025", "2025", "2026"]
+    table = ax.table(
+        cellText=[[label, *values] for label, values in rows],
+        colLabels=headers, cellLoc="right", colLoc="center",
+        colWidths=[0.42, 0.145, 0.145, 0.145, 0.145],
+        bbox=[0, 0.075, 1, 0.92],
+    )
+    table.auto_set_font_size(False)
+    table.set_fontsize(9.5 if len(rows) <= 23 else 8.5)
+    for (i, j), cell in table.get_celld().items():
+        cell.PAD = 0.025
+        cell.set_linewidth(0.35)
+        cell.set_edgecolor("#DDE5EC")
+        if i == 0:
+            cell.set_facecolor("#23435E")
+            cell.set_text_props(color="white", weight="bold", ha="left" if j == 0 else "center")
+        else:
+            cell.set_facecolor("#FFFFFF" if i % 2 else "#F2F6F9")
+            cell.set_text_props(color="#16324A", ha="left" if j == 0 else "right",
+                                weight="bold" if j == 4 else "normal")
+    ax.text(
+        0, 0.025,
+        tr("Σ = Summe · Ø/Q = Quartalsmittel · Kumuliert = Stand am Periodenende · E-Mail-Anteile nach Registrierung",
+           "Σ = total · avg/Q = quarterly mean · cumulative = period-end stock · email shares by registration"),
+        transform=ax.transAxes, ha="left", va="center", color="#475569", fontsize=8,
+    )
+    return save_figure(fig, output_dir, "09_primary_overview.png")
+
+
 def plot_overview_summary(
     projects: pd.DataFrame, output_dir: Path, *, as_of: pd.Timestamp,
     requests: pd.DataFrame | None = None, baseline_2025_only: bool = False,
@@ -1823,12 +2006,12 @@ def plot_overview_summary(
     axes[0].set_title(title, loc="left", fontweight="bold", color="#16324A", pad=10)
     draw_overview_panel(axes[0], project_rows, service=False, baseline_2025_only=baseline_2025_only)
     draw_overview_panel(axes[1], service_rows, service=True, baseline_2025_only=baseline_2025_only)
-    filename = "22_overview_summary_2025.png" if baseline_2025_only else "21_overview_summary.png"
+    filename = "24_overview_summary_2025.png" if baseline_2025_only else "23_overview_summary.png"
     return save_figure(fig, output_dir, filename)
 
 
 # -----------------------------------------------------------------------------
-# 20 | Email domain distribution
+# 08 | Email domain distribution
 # -----------------------------------------------------------------------------
 
 
@@ -1874,7 +2057,7 @@ def plot_unique_email_domains(projects: pd.DataFrame, output_dir: Path) -> Rende
         ax.axis("off")
     else:
         shares = counts * (100.0 / total)
-        labels = ["@charite.de", "@bih-charite.de", tr("Andere", "Other")]
+        labels = ["@charite.de", "@bih-charite.de", "DHZC"]
         bars = ax.bar(labels, shares.to_numpy(), width=0.55)
         ax.bar_label(
             bars,
@@ -1895,11 +2078,11 @@ def plot_unique_email_domains(projects: pd.DataFrame, output_dir: Path) -> Rende
         ax.spines["top"].set_visible(False)
         ax.spines["right"].set_visible(False)
 
-    return save_figure(fig, output_dir, "20_unique_email_domains.png")
+    return save_figure(fig, output_dir, "08_unique_email_domains.png")
 
 
 # -----------------------------------------------------------------------------
-# 14–15, 18–19 | Request-level service analyses
+# 06–07, 19, 22 | Request-level service analyses
 # -----------------------------------------------------------------------------
 
 
@@ -1926,6 +2109,14 @@ def count_service_requests_by_type(requests: pd.DataFrame) -> pd.DataFrame:
     return counts
 
 
+def primary_service_labels() -> dict[str, str]:
+    """Presentation labels for the combined service series in the main section."""
+    return {
+        MERGED_DELIVERY_TYPE: tr("Datenbereitstellung", "Data Delivery"),
+        "Feasibility": tr("Machbarkeitsprüfung", "Feasibility Assessment"),
+    }
+
+
 def plot_service_requests_by_type(
     requests: pd.DataFrame, output_dir: Path, *, merged: bool = False
 ) -> RenderedFigure:
@@ -1933,11 +2124,13 @@ def plot_service_requests_by_type(
     counts = count_service_requests_by_type(requests)
     if merged:
         counts = combine_delivery_types(counts)
-    title = report_time_title(tr("Serviceleistungen nach Typ", "Data Services by Type"), "created", merged=merged)
+    title = (tr("Serviceleistungen im Zeitverlauf", "Services over Time") if merged
+             else report_time_title(tr("Serviceleistungen nach Typ", "Data Services by Type"), "created"))
     LOGGER.info("%s:\n%s", title, counts.to_string())
     return plot_service_counts(
         counts, output_dir, title=title, xlabel=tr("Erstellungsquartal", "Creation quarter"),
-        filename="15_service_requests_per_quarter_by_type_combined.png" if merged else "14_service_requests_per_quarter_by_type.png",
+        filename="06_service_requests_per_quarter_by_type_combined.png" if merged else "19_service_requests_per_quarter_by_type.png",
+        label_overrides=primary_service_labels() if merged else None,
     )
 
 
@@ -1977,13 +2170,13 @@ def plot_completed_service_duration_per_quarter(
     quarters, durations = completed_service_durations_per_quarter(requests)
     return plot_quarterly_duration_boxplots(
         quarters, durations, output_dir,
-        title=report_time_title(tr("Servicelaufzeit (abgeschlossen)", "Completed Service Duration"), "closed"),
+        title=tr("Servicelaufzeit im Zeitverlauf", "Service Duration over Time"),
         xlabel=tr("Abschlussquartal (n = Serviceleistungen mit gültiger Laufzeit)",
                   "Closure quarter (n = services with valid duration)"),
         ylabel=tr("Erstellung bis Abschluss (Tage)", "Created to Closed (days)"),
         empty_message=tr("Keine abgeschlossenen Serviceleistungen mit gültiger Laufzeit",
                          "No completed services with valid duration"),
-        filename="19_completed_service_duration_per_quarter.png",
+        filename="07_completed_service_duration_per_quarter.png",
     )
 
 
@@ -2033,12 +2226,12 @@ def plot_service_request_status_per_quarter(
         counts, output_dir,
         title=report_time_title(tr("Serviceleistungsstatus", "Service Request Status"), "created"),
         xlabel=tr("Erstellungsquartal", "Creation quarter"),
-        filename="18_service_request_status_per_quarter.png",
+        filename="22_service_request_status_per_quarter.png",
     )
 
 
 # -----------------------------------------------------------------------------
-# 10 | Time to first service
+# 15 | Time to first service
 # -----------------------------------------------------------------------------
 
 
@@ -2093,12 +2286,12 @@ def plot_time_to_first_service_per_quarter(
                   "Registration to first service closure (days)"),
         empty_message=tr("Keine Projekte mit gültiger Laufzeit bis zur ersten Serviceleistung",
                          "No projects with valid time to first service"),
-        filename="10_time_to_first_service_per_quarter.png",
+        filename="15_time_to_first_service_per_quarter.png",
     )
 
 
 # -----------------------------------------------------------------------------
-# 16–17 | Completed service requests by closure quarter and type
+# 20–21 | Completed service requests by closure quarter and type
 # -----------------------------------------------------------------------------
 
 
@@ -2127,7 +2320,7 @@ def plot_completed_service_requests_by_type(
     LOGGER.info("%s:\n%s", title, counts.to_string())
     return plot_service_counts(
         counts, output_dir, title=title, xlabel=tr("Abschlussquartal", "Closure quarter"),
-        filename="17_completed_service_requests_per_quarter_by_type_combined.png" if merged else "16_completed_service_requests_per_quarter_by_type.png",
+        filename="21_completed_service_requests_per_quarter_by_type_combined.png" if merged else "20_completed_service_requests_per_quarter_by_type.png",
     )
 
 
@@ -2209,8 +2402,8 @@ def fit_single_line_slide_title(slide, title) -> None:
         run.font.size = Pt(size)
 
 
-def create_powerpoint_report(figures: Sequence[RenderedFigure], output_dir: Path) -> Path:
-    """Duplicate the template slide and replace its Image rectangle on each slide."""
+def create_powerpoint_report(figures: Sequence[RenderedFigure | ReportDivider], output_dir: Path) -> Path:
+    """Duplicate the template, inserting chart slides and title-only section dividers."""
     if not figures:
         raise ValueError("No visualizations were generated.")
 
@@ -2258,11 +2451,21 @@ def create_powerpoint_report(figures: Sequence[RenderedFigure], output_dir: Path
             field.text = str(index)
 
         marker = report_image_placeholder(slide)
-        # Exact rectangle bounds; no cropping or arbitrary offsets.
-        picture = slide.shapes.add_picture(BytesIO(figure.report_png), *bounds)
-        picture.name = figure.path.stem
-        marker._element.addprevious(picture._element)
-        marker._element.getparent().remove(marker._element)
+        if isinstance(figure, ReportDivider):
+            marker._element.getparent().remove(marker._element)
+            # Center the section heading in the existing chart area while
+            # preserving the template's master, footer, and slide numbering.
+            title.left, title.top, title.width, title.height = bounds
+            title.text_frame.vertical_anchor = MSO_ANCHOR.MIDDLE
+            title.text_frame.paragraphs[0].alignment = PP_ALIGN.CENTER
+            for run in title.text_frame.paragraphs[0].runs:
+                run.font.size = Pt(44)
+        else:
+            # Exact rectangle bounds; no cropping or arbitrary offsets.
+            picture = slide.shapes.add_picture(BytesIO(figure.report_png), *bounds)
+            picture.name = figure.path.stem
+            marker._element.addprevious(picture._element)
+            marker._element.getparent().remove(marker._element)
 
     output_dir.mkdir(parents=True, exist_ok=True)
     output_path = output_dir / "report.pptx"
@@ -2321,54 +2524,65 @@ def main() -> None:
         LOGGER.warning("No service export provided or found at %s; skipping request-based figures",
                        DEFAULT_SERVICE_INPUT_FILE)
 
-    # Each entry carries the correct source data; ordering is identical for
-    # standalone PNGs and slides. Variants follow their unmerged originals.
-    visualizations = [
+    # Main slides follow the editorial sequence; all remaining analyses
+    # retain their detailed titles and move behind a single Backup divider.
+    primary = [
         (plot_medical_topic_wordcloud, projects),
-        (plot_registered_projects_per_quarter, projects),
+        (plot_registered_projects_per_quarter_by_origin, projects),
+        (plot_unique_people_per_quarter_completed, projects),
         (partial(plot_active_projects_per_quarter, as_of=as_of), projects),
+        (partial(plot_cumulative_completed_people_per_quarter, as_of=as_of), projects),
     ]
     if requests is not None:
-        visualizations.append((partial(plot_projects_with_service_per_quarter, requests=requests, as_of=as_of), projects))
-    visualizations.extend([
-        (plot_registered_projects_per_quarter_by_origin, projects),
+        created = requests.loc[requests["Quarter"].notna()].copy()
+        primary.extend([
+            (partial(plot_projects_with_service_per_quarter, requests=requests, as_of=as_of), projects),
+            (partial(plot_service_requests_by_type, merged=True), created),
+            (plot_completed_service_duration_per_quarter, requests),
+        ])
+    primary.extend([
+        (plot_unique_email_domains, projects),
+        (partial(plot_primary_overview, as_of=as_of, requests=requests), projects),
+    ])
+
+    backup = [
+        (plot_registered_projects_per_quarter, projects),
         (plot_unique_people_per_quarter_all, projects),
-        (plot_unique_people_per_quarter_completed, projects),
         (partial(plot_project_status_per_quarter, as_of=as_of), projects),
         (partial(plot_project_problems_per_quarter, requests=requests), projects),
         (plot_completed_project_duration_per_quarter, projects),
-    ])
+    ]
     if requests is not None:
-        created = requests.loc[requests["Quarter"].notna()].copy()
-        visualizations.append((partial(plot_time_to_first_service_per_quarter, projects=projects), created))
-    visualizations.extend([
+        backup.append((partial(plot_time_to_first_service_per_quarter, projects=projects), created))
+    backup.extend([
         (plot_data_services_per_quarter, projects),
         (plot_data_services_per_quarter_by_type, projects),
         (partial(plot_data_services_per_quarter_by_type, merged=True), projects),
     ])
     if requests is not None:
-        visualizations.extend([
+        backup.extend([
             (plot_service_requests_by_type, created),
-            (partial(plot_service_requests_by_type, merged=True), created),
             (plot_completed_service_requests_by_type, requests),
             (partial(plot_completed_service_requests_by_type, merged=True), requests),
             (partial(plot_service_request_status_per_quarter, as_of=as_of), created),
-            (plot_completed_service_duration_per_quarter, requests),
         ])
-    visualizations.extend([
-        (plot_unique_email_domains, projects),
+    backup.extend([
         (partial(plot_overview_summary, as_of=as_of, requests=requests), projects),
         (partial(plot_overview_summary, as_of=as_of, requests=requests, baseline_2025_only=True), projects),
     ])
 
-    figures: list[RenderedFigure] = []
-    for visualize, data in visualizations:
-        figure = visualize(data, args.output_dir)
-        if figure is not None:
-            figures.append(figure)
-    if len(figures) != len(visualizations):
-        LOGGER.warning("Only %d of %d visualizations were generated; report includes available results only",
-                       len(figures), len(visualizations))
+    figures: list[RenderedFigure | ReportDivider] = []
+    for section in (primary, backup):
+        if section is backup:
+            figures.append(ReportDivider("Backup"))
+        for visualize, data in section:
+            figure = visualize(data, args.output_dir)
+            if figure is not None:
+                figures.append(figure)
+    expected = len(primary) + len(backup) + 1
+    if len(figures) != expected:
+        LOGGER.warning("Only %d of %d slides were generated; report includes available results only",
+                       len(figures), expected)
     create_powerpoint_report(figures, args.output_dir)
 
 
