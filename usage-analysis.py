@@ -1965,34 +1965,51 @@ def build_primary_overview_rows(
         add(f"{tr('Neue Projekte', 'New projects')} · {report_category(category)}",
             origin[category])
 
-    selection = projects["Project Status"].astype("string").str.strip().str.casefold().eq("completed")
-    people = count_unique_people_per_quarter(projects, selection, date_column="Last Activity")
-    for role in people.columns:
-        add(f"{tr('Nutzende', 'Users')} · {report_category(role)}", people[role])
-
+    # Report only the cumulative, globally deduplicated user series.
     cumulative = count_cumulative_people_per_quarter(projects, as_of)
     for role in cumulative.columns:
-        add_row(
-            f"{tr('Nutzende (kumuliert)', 'Users (cumulative)')} · {report_category(role)}",
-            primary_stock_cells(cumulative[role]),
-        )
+        label = f"{tr('Nutzende', 'Users')} · {report_category(role)}"
+        if role == "PIs + Team Members":
+            label += "\n(+ >150 CohortFinder)"
+        add_row(label, primary_stock_cells(cumulative[role]))
 
     serviced_projects_label = tr("Projekte · Mit Serviceleistung", "Projects · With services")
     service_total_label = tr("Serviceleistungen · Gesamt", "Services · Total")
+    service_quarterly_label = tr("Serviceleistungen · Pro Quartal", "Services · Per quarter")
     duration_label = tr("Serviceleistungen · Laufzeit (Ø Tage)", "Services · Duration (avg days)")
     if requests is not None:
         add(serviced_projects_label,
             count_projects_with_service_per_quarter(projects, requests, as_of))
         created = requests.loc[requests["Quarter"].notna()].copy()
         counts = combine_delivery_types(count_service_requests_by_type(created))
-        add(service_total_label, counts.sum(axis=1))
+        # Split the total count and the separately calculated quarterly rate
+        # into two adjacent rows. Count request records directly, regardless
+        # of type or status; keep zero quarters on the observed service axis.
+        total_cells, _ = primary_count_cells(counts.sum(axis=1))
+        rows.append((service_total_label, total_cells[:4] + ["—"] * 4, "neutral"))
+
+        quarterly_counts = (
+            created.groupby("Quarter").size()
+            .reindex(service_request_quarters(created), fill_value=0)
+        )
+        averages = primary_period_values(quarterly_counts, "mean")
+        rate_cells, tone = primary_overview_cells(
+            [averages[0], float("nan"), float("nan"), float("nan")],
+            averages, period_average=True, direction=1,
+        )
+        rows.append((service_quarterly_label, rate_cells, tone))
+
         for category in counts.columns:
-            label = primary_service_labels().get(category, report_category(category))
-            add(f"{tr('Serviceleistungen', 'Services')} · {label}", counts[category])
+            label = f"{tr('Serviceleistungen', 'Services')} · " + primary_service_labels().get(
+                category, report_category(category),
+            )
+            if category == "Feasibility":
+                label += "\n(+ >1000 CohortFinder)"
+            add(label, counts[category])
         _, durations = completed_service_durations_per_quarter(requests)
         add_row(duration_label, primary_duration_cells(durations))
     else:
-        for label in (serviced_projects_label, service_total_label, duration_label):
+        for label in (serviced_projects_label, service_total_label, service_quarterly_label, duration_label):
             rows.append((label, ["—"] * 8, "neutral"))
 
     # Period percentages retain the union of addresses within each period.
@@ -2074,6 +2091,10 @@ def plot_primary_overview(
             cell.set_facecolor("#23435E" if j < 5 else "#3A536A")
             cell.set_text_props(color="white", weight="bold", ha="left" if j == 0 else "center")
         else:
+            # Give the two CohortFinder labels an extra line without
+            # extending the table or shrinking the other rows.
+            if "\n" in rows[i - 1][0]:
+                cell.set_height(cell.get_height() * 1.65)
             background = "#FFFFFF" if i % 2 else "#F2F6F9"
             if j == len(headers) - 1:
                 background, foreground = trend_colors[rows[i - 1][2]]
