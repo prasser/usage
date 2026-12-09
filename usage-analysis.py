@@ -94,7 +94,9 @@ def load_projects(file_paths: Sequence[Path]) -> pd.DataFrame:
     return combined
 
 
-def load_service_requests(file_paths: Sequence[Path], projects: pd.DataFrame) -> pd.DataFrame:
+def load_service_requests(
+    file_paths: Sequence[Path], projects: pd.DataFrame, *, output_dir: Path | None = None
+) -> pd.DataFrame:
     """Load request-level exports and link each request to at most one project."""
     frames = []
     for path in file_paths:
@@ -107,10 +109,12 @@ def load_service_requests(file_paths: Sequence[Path], projects: pd.DataFrame) ->
         frames.append(data[list(SERVICE_REQUEST_COLUMNS)].copy())
     if not frames:
         raise ValueError("No service request files specified.")
-    return prepare_service_requests(pd.concat(frames, ignore_index=True), projects)
+    return prepare_service_requests(pd.concat(frames, ignore_index=True), projects, output_dir=output_dir)
 
 
-def prepare_service_requests(requests: pd.DataFrame, projects: pd.DataFrame) -> pd.DataFrame:
+def prepare_service_requests(
+    requests: pd.DataFrame, projects: pd.DataFrame, *, output_dir: Path | None = None
+) -> pd.DataFrame:
     """Normalize request data, deduplicate known request links and attach project metadata.
 
     A project acronym is not a request identifier: several requests may belong
@@ -140,6 +144,15 @@ def prepare_service_requests(requests: pd.DataFrame, projects: pd.DataFrame) -> 
             "%d service request(s) could not be linked to a project; retaining them in service analyses",
             unmatched.sum(),
         )
+    if output_dir is not None:
+        # Use the exact same unmatched rows as the warning, before any
+        # date-based filtering. Keep one line per request, including repeats.
+        acronyms = data.loc[unmatched, PROJECT_ID_COLUMN].astype("string").fillna("").str.strip()
+        acronyms = acronyms.str.replace(r"[\r\n]+", " ", regex=True).replace("", "<missing acronym>")
+        output_dir.mkdir(parents=True, exist_ok=True)
+        output_path = output_dir / "unlinkable-requests.txt"
+        output_path.write_text("".join(f"{acronym}\n" for acronym in acronyms), encoding="utf-8")
+        LOGGER.info("Saved %s with %d unmatched request(s)", output_path, unmatched.sum())
     data = data.drop(columns=["_project_key", "_merge"])
 
     for column in ("Created", "Closed", "Project Registered"):
@@ -2300,7 +2313,10 @@ def main() -> None:
     service_files = args.service_files
     if service_files is None and DEFAULT_SERVICE_INPUT_FILE.is_file():
         service_files = [DEFAULT_SERVICE_INPUT_FILE]
-    requests = load_service_requests(service_files, projects) if service_files else None
+    requests = (
+        load_service_requests(service_files, projects, output_dir=args.output_dir)
+        if service_files else None
+    )
     if requests is None:
         LOGGER.warning("No service export provided or found at %s; skipping request-based figures",
                        DEFAULT_SERVICE_INPUT_FILE)
