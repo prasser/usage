@@ -260,8 +260,18 @@ Active projects are omitted from this overview to avoid misleading summed
 stocks; their dedicated quarterly chart and detailed backup metrics remain.
 Every row uses a category · variable label. Calculation notes are documented
 here rather than displayed below the table.
-Cumulative users are period-end stocks in the total columns and average
-quarterly stocks in the quarterly columns. Service duration uses the mean
+Only the cumulative unique-user series appears in the main overview,
+under the Users (Nutzende) labels; its totals are period-end stocks and
+its quarterly columns are average quarterly stocks. The noncumulative
+completed-project user chart remains unchanged. Total service counts
+and services per quarter occupy separate rows: the first shows the
+period totals, the second shows the overall quarterly mean, the three
+period-specific quarterly means and their 2026-versus-2025 trend.
+The quarterly service rate counts individual requests directly by Created
+quarter, irrespective of type or status, including zero quarters within
+the observed service timeline. The CohortFinder annotations (+ >150
+users and + >1000 feasibility assessments) are display-only labels
+supplied separately; these figures are not added to the calculated values. Service duration uses the mean
 per completed service for the period, and the equally weighted average of
 quarterly mean durations for the quarterly columns. Email shares use
 distinct addresses globally or within projects registered in the specified
