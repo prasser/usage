@@ -266,6 +266,11 @@ quarters. Quarters without a valid duration or email-share denominator are
 excluded from those averages. Trends are relative percentage changes,
 computed before rounding. A zero baseline with a positive current value
 is marked new; missing or unavailable comparisons are shown as a dash.
+The final trend column uses up/down arrows to show the direction of change.
+Increasing usage counts are green and decreasing counts are red; for service
+duration, shorter times are green and longer times red. Email-domain shares,
+unchanged values and unavailable comparisons are neutral gray. Colors indicate
+an assumed favorable or unfavorable direction, not demonstrated quality.
 The word cloud has no numerical indicator and is not included in this table.
 
 **Backup usage trends (23–24).** Both detailed overviews summarize all previously reported quarterly metrics,
