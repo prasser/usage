@@ -249,13 +249,17 @@ email-domain total but cannot be placed on the cumulative timeline; a
 warning reports any resulting difference. The quarterly completed-project
 user analysis (02) is unchanged.
 
-**Main usage trends (09).** Only numerical indicators from the main section
+**Main usage trends (09).** Selected numerical indicators from the main section
 are compared in separate overall and period columns (through 2025, 2025,
 2026), followed by three quarterly-average columns for those periods and
 a final relative change of the 2026 quarterly average compared with 2025.
 For counts, the total columns sum the quarterly counts, including
 person-quarters or project-quarters where a person or project can occur in
 multiple quarters; they are not period-wide distinct-person/project counts.
+Active projects are omitted from this overview to avoid misleading summed
+stocks; their dedicated quarterly chart and detailed backup metrics remain.
+Every row uses a category · variable label. Calculation notes are documented
+here rather than displayed below the table.
 Cumulative users are period-end stocks in the total columns and average
 quarterly stocks in the quarterly columns. Service duration uses the mean
 per completed service for the period, and the equally weighted average of
