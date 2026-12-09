@@ -105,7 +105,7 @@ with a service export and is empty when all requests are linked.
 | 01 | `01_registered_projects_per_quarter_by_origin.png` | Project · Registered | Project registrations by origin (All, Local, External). |
 | 02 | `02_unique_people_per_quarter_completed.png` | Project · Last Activity | Unique participants in completed projects, regardless of request count. |
 | 03 | `03_active_projects_per_quarter.png` | Project · Active interval | Distinct projects active at any time during the quarter. |
-| 04 | `04_cumulative_unique_people_per_quarter.png` | Project · Last Activity | Cumulative unique participants across completed projects. |
+| 04 | `04_cumulative_unique_people_per_quarter.png` | Project · Registered | Cumulative unique participants across all projects, regardless of status or request count. |
 | 05 | `05_projects_with_service_per_quarter.png` | Service · Created | Distinct registered projects with at least one service request created during the quarter. |
 | 06 | `06_service_requests_per_quarter_by_type_combined.png` | Service · Created | Combined service counts, with primary presentation labels. |
 | 07 | `07_completed_service_duration_per_quarter.png` | Service · Closed | Completed service duration distributions from Created to Closed. |
@@ -235,11 +235,19 @@ registration date. Domains are matched exactly, ignoring case. Percentages
 use all unique valid addresses as the denominator. The label DHZC represents
 all remaining domains, not a separately verified DHZC domain classification.
 
-**Cumulative users (04).** The completed-project cohort, completion dates
-and three roles are the same as in figure 02. Each quarter carries forward
-the actual sets of distinct email addresses from all earlier quarters,
-including quarters with no completions. PI and team sets are combined by
-union, not addition; a person is counted only once in the combined series.
+**Cumulative users (04).** This figure includes every project, regardless
+of status, origin or service-request count, matching the population of
+the email-domain analysis (08). The time anchor is project registration,
+not completion. Each quarter carries forward the actual sets of distinct
+email addresses from all earlier registration quarters, including quarters
+with no new registrations. PI and team sets are combined by union, not
+addition; a person is counted only once in the combined series.
+The final combined count matches the email-domain total when every
+participant appears in at least one project with a valid registration
+date. Participants who appear only in undated projects remain in the
+email-domain total but cannot be placed on the cumulative timeline; a
+warning reports any resulting difference. The quarterly completed-project
+user analysis (02) is unchanged.
 
 **Main usage trends (09).** Only numerical indicators from the main section
 are compared overall, through 2025, in 2025 and in 2026. New project and
