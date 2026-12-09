@@ -1869,31 +1869,74 @@ def primary_period_masks(index: pd.PeriodIndex) -> tuple:
     return (index.notna(), index.year <= 2025, index.year == 2025, index.year == 2026)
 
 
-def primary_count_cells(series: pd.Series, *, totals: bool = False) -> list[str]:
-    """Compare period averages, with totals for additive event counts."""
-    cells = []
+def primary_period_values(series: pd.Series, aggregation: str) -> list[float]:
+    """Aggregate observed values for each comparison period."""
+    values = []
     for mask in primary_period_masks(series.index):
         selected = series.loc[mask].dropna()
         if selected.empty:
-            cells.append("—")
-        elif totals:
-            cells.append(f"{format_overview_value(selected.sum())} / "
-                         f"{format_overview_value(selected.mean(), average=True)}")
+            values.append(float("nan"))
+        elif aggregation == "sum":
+            values.append(float(selected.sum()))
+        elif aggregation == "mean":
+            values.append(float(selected.mean()))
+        elif aggregation == "last":
+            values.append(float(selected.iloc[-1]))
         else:
-            cells.append(format_overview_value(selected.mean(), average=True))
-    return cells
+            raise ValueError(f"Unknown primary aggregation: {aggregation}")
+    return values
+
+
+def primary_quarterly_trend(before: float, current: float) -> str:
+    """Relative change of the 2026 quarterly mean against the 2025 mean."""
+    if pd.isna(before) or pd.isna(current):
+        return "—"
+    if abs(current - before) < 1e-9:
+        return "0 %"
+    if before == 0:
+        return tr("neu", "new")
+    return localize_number(f"{(current / before - 1) * 100:+.1f}") + " %"
+
+
+def primary_overview_cells(
+    period_values: list[float], quarterly_values: list[float], *,
+    period_average: bool = False, suffix: str = "",
+) -> list[str]:
+    """Four period totals/stocks/means, three quarterly means, and one trend."""
+    def display(value, *, average):
+        return format_overview_value(value, average=average) + (suffix if pd.notna(value) else "")
+
+    return [
+        *(display(value, average=period_average) for value in period_values),
+        *(display(value, average=True) for value in quarterly_values[1:]),
+        primary_quarterly_trend(quarterly_values[2], quarterly_values[3]),
+    ]
+
+
+def primary_count_cells(series: pd.Series) -> list[str]:
+    """Separate sums of quarterly counts from their quarterly averages."""
+    return primary_overview_cells(
+        primary_period_values(series, "sum"),
+        primary_period_values(series, "mean"),
+    )
 
 
 def primary_stock_cells(series: pd.Series) -> list[str]:
-    """Compare cumulative distinct people at period end, never summing stocks."""
-    if series.empty:
-        return ["—"] * 4
-    cells = []
-    for selected in (series, series.loc[series.index.year <= 2025],
-                     series.loc[series.index.year <= 2025],
-                     series.loc[series.index.year <= 2026]):
-        cells.append(format_overview_value(selected.iloc[-1]) if not selected.empty else "—")
-    return cells
+    """Report cumulative stocks at period end and average quarterly stocks."""
+    return primary_overview_cells(
+        primary_period_values(series, "last"),
+        primary_period_values(series, "mean"),
+    )
+
+
+def primary_duration_cells(durations: pd.Series) -> list[str]:
+    """Period mean per service and equally weighted mean of quarterly service means."""
+    quarterly = durations.groupby(level=0).mean()
+    return primary_overview_cells(
+        primary_period_values(durations, "mean"),
+        primary_period_values(quarterly, "mean"),
+        period_average=True,
+    )
 
 
 def build_primary_overview_rows(
@@ -1901,23 +1944,21 @@ def build_primary_overview_rows(
 ) -> list[tuple[str, list[str]]]:
     """Use only the main-section indicators with their original cohort definitions."""
     rows = []
-    def add(label, series, *, totals=False):
-        rows.append((label, primary_count_cells(series, totals=totals)))
+
+    def add(label, series):
+        rows.append((label, primary_count_cells(series)))
 
     origin = count_registered_projects_per_quarter_by_origin(projects)
-    flow = tr("Σ / Ø/Q", "Σ / avg/Q")
-    rate = tr("Ø/Q", "avg/Q")
     for category in origin.columns:
-        add(f"{tr('Neue Projekte', 'New projects')} · {report_category(category)} ({flow})",
-            origin[category], totals=True)
+        add(f"{tr('Neue Projekte', 'New projects')} · {report_category(category)}",
+            origin[category])
 
     selection = projects["Project Status"].astype("string").str.strip().str.casefold().eq("completed")
     people = count_unique_people_per_quarter(projects, selection, date_column="Last Activity")
     for role in people.columns:
-        add(f"{tr('Nutzende', 'Users')} · {report_category(role)} ({rate})", people[role])
+        add(f"{tr('Nutzende', 'Users')} · {report_category(role)}", people[role])
 
-    add(f"{tr('Aktive Projekte', 'Active projects')} ({rate})",
-        count_active_projects_per_quarter(projects, as_of))
+    add(tr("Aktive Projekte", "Active projects"), count_active_projects_per_quarter(projects, as_of))
 
     cumulative = count_cumulative_people_per_quarter(projects, as_of)
     for role in cumulative.columns:
@@ -1927,41 +1968,58 @@ def build_primary_overview_rows(
         ))
 
     if requests is not None:
-        add(f"{tr('Projekte mit Serviceleistung', 'Projects with services')} ({rate})",
+        add(tr("Projekte mit Serviceleistung", "Projects with services"),
             count_projects_with_service_per_quarter(projects, requests, as_of))
         created = requests.loc[requests["Quarter"].notna()].copy()
         counts = combine_delivery_types(count_service_requests_by_type(created))
-        add(f"{tr('Serviceleistungen gesamt', 'Total services')} ({flow})",
-            counts.sum(axis=1), totals=True)
+        add(tr("Serviceleistungen gesamt", "Total services"), counts.sum(axis=1))
         for category in counts.columns:
             label = primary_service_labels().get(category, report_category(category))
-            add(f"{label} ({flow})", counts[category], totals=True)
+            add(label, counts[category])
         _, durations = completed_service_durations_per_quarter(requests)
-        add(tr("Servicelaufzeit (Ø Tage/Service)", "Service duration (avg days/service)"), durations)
+        rows.append((
+            tr("Servicelaufzeit (Ø Tage/Service)", "Service duration (avg days/service)"),
+            primary_duration_cells(durations),
+        ))
     else:
         for label in (tr("Projekte mit Serviceleistung", "Projects with services"),
                       tr("Serviceleistungen", "Services"), tr("Servicelaufzeit", "Service duration")):
-            rows.append((label, ["—"] * 4))
+            rows.append((label, ["—"] * 8))
 
-    # The overall share uses exactly the email-domain chart's population.
-    # Dated columns use the union of addresses in projects registered in
-    # each period, not the sum or average of quarterly percentages.
+    # Period percentages retain the union of addresses within each period.
+    # Quarterly percentages use the same domain analysis per registration
+    # quarter, and their period means weight each observed quarter equally.
     registered = pd.to_datetime(projects[REGISTRATION_COLUMN], format="mixed",
                                 dayfirst=True, errors="coerce")
     years = registered.dt.year
     cohorts = (projects, projects.loc[years.le(2025)], projects.loc[years.eq(2025)],
                projects.loc[years.eq(2026)])
     domain_counts = [count_unique_email_domains(cohort) for cohort in cohorts]
+    quarterly_counts = {
+        quarter: count_unique_email_domains(cohort)
+        for quarter, cohort in projects.loc[registered.notna()].groupby(
+            registered.loc[registered.notna()].dt.to_period("Q")
+        )
+    }
+
+    def share(counts, category):
+        total = counts.sum()
+        return 100.0 * counts[category] / total if total else float("nan")
+
     for category, label in (("@charite.de", "@charite.de"), ("@bih-charite.de", "@bih-charite.de"),
                             ("Other", "DHZC")):
-        values = []
-        for counts in domain_counts:
-            total = counts.sum()
-            values.append(
-                format_overview_value(100 * counts[category] / total, average=True) + " %"
-                if total else "—"
-            )
-        rows.append((f"{tr('E-Mail-Anteil', 'Email share')} · {label}", values))
+        values = [share(counts, category) for counts in domain_counts]
+        quarterly_shares = pd.Series(
+            [share(counts, category) for counts in quarterly_counts.values()],
+            index=pd.PeriodIndex(list(quarterly_counts), freq="Q"), dtype=float,
+        )
+        rows.append((
+            f"{tr('E-Mail-Anteil', 'Email share')} · {label}",
+            primary_overview_cells(
+                values, primary_period_values(quarterly_shares, "mean"),
+                period_average=True, suffix=" %",
+            ),
+        ))
     return rows
 
 
@@ -1969,36 +2027,56 @@ def plot_primary_overview(
     projects: pd.DataFrame, output_dir: Path, *, as_of: pd.Timestamp,
     requests: pd.DataFrame | None = None,
 ) -> RenderedFigure:
-    """One compact overview of the main section, with four comparison periods."""
+    """Main-section totals, quarterly means and 2026 versus 2025 quarterly change."""
     rows = build_primary_overview_rows(projects, as_of, requests)
     fig, ax = plt.subplots(figsize=(12.1, 5.06))
     ax.axis("off")
     ax.set_title(tr("Nutzungstrends", "Usage Trends"), loc="left", fontweight="bold")
-    headers = [tr("Kennzahl", "Metric"), tr("Gesamt", "Overall"), "≤ 2025", "2025", "2026"]
+    headers = [
+        tr("Kennzahl", "Metric"),
+        tr("Gesamt", "Overall"),
+        tr("Gesamt\n≤ 2025", "Total\n≤ 2025"),
+        tr("Gesamt\n2025", "Total\n2025"),
+        tr("Gesamt\n2026", "Total\n2026"),
+        tr("Ø/Quartal\n≤ 2025", "Avg/quarter\n≤ 2025"),
+        tr("Ø/Quartal\n2025", "Avg/quarter\n2025"),
+        tr("Ø/Quartal\n2026", "Avg/quarter\n2026"),
+        tr("Trend Ø/Q\n2026 vs. 2025", "Trend avg/Q\n2026 vs. 2025"),
+    ]
     table = ax.table(
         cellText=[[label, *values] for label, values in rows],
         colLabels=headers, cellLoc="right", colLoc="center",
-        colWidths=[0.42, 0.145, 0.145, 0.145, 0.145],
-        bbox=[0, 0.075, 1, 0.92],
+        colWidths=[0.32, 0.081, 0.081, 0.081, 0.081, 0.081, 0.081, 0.081, 0.113],
+        bbox=[0, 0.115, 1, 0.88],
     )
     table.auto_set_font_size(False)
-    table.set_fontsize(9.5 if len(rows) <= 23 else 8.5)
+    table.set_fontsize(9.0 if len(rows) <= 23 else 8.5)
     for (i, j), cell in table.get_celld().items():
-        cell.PAD = 0.025
+        cell.PAD = 0.035
         cell.set_linewidth(0.35)
         cell.set_edgecolor("#DDE5EC")
         if i == 0:
-            cell.set_facecolor("#23435E")
+            cell.set_height(cell.get_height() * 1.7)
+            cell.set_facecolor("#23435E" if j < 5 else "#3A536A")
             cell.set_text_props(color="white", weight="bold", ha="left" if j == 0 else "center")
         else:
-            cell.set_facecolor("#FFFFFF" if i % 2 else "#F2F6F9")
+            background = "#FFFFFF" if i % 2 else "#F2F6F9"
+            if j == 8:
+                background = "#E8EFF5"
+            cell.set_facecolor(background)
             cell.set_text_props(color="#16324A", ha="left" if j == 0 else "right",
-                                weight="bold" if j == 4 else "normal")
+                                weight="bold" if j in (4, 7, 8) else "normal")
     ax.text(
-        0, 0.025,
-        tr("Σ = Summe · Ø/Q = Quartalsmittel · Kumuliert = Stand am Periodenende · E-Mail-Anteile nach Registrierung",
-           "Σ = total · avg/Q = quarterly mean · cumulative = period-end stock · email shares by registration"),
-        transform=ax.transAxes, ha="left", va="center", color="#475569", fontsize=8,
+        0, 0.073,
+        tr("Gesamt = Summe der Quartalszahlen (bei Nutzenden und Projekten ggf. Mehrfachzählung über Quartale); kumuliert = Periodenendbestand.",
+           "Total = sum of quarterly counts (users and projects may repeat across quarters); cumulative = period-end stock."),
+        transform=ax.transAxes, ha="left", va="center", color="#475569", fontsize=7.6,
+    )
+    ax.text(
+        0, 0.026,
+        tr("Laufzeit und E-Mail-Anteile: Periodenmittel bzw. -anteil; Ø/Quartal = Mittel beobachteter Quartalswerte; Trend = relative Änderung.",
+           "Duration and email shares: period mean or share; avg/quarter = mean of observed quarterly values; trend = relative change."),
+        transform=ax.transAxes, ha="left", va="center", color="#475569", fontsize=7.6,
     )
     return save_figure(fig, output_dir, "09_primary_overview.png")
 
