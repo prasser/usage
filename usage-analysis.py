@@ -1569,11 +1569,13 @@ def plot_quarterly_duration_boxplots(
             ax.legend(
                 [boxes["medians"][0], boxes["boxes"][0], boxes["whiskers"][0]],
                 [
-                    tr("Median (Linie und Zahl)", "Median (line and value)"),
-                    tr("Box: 25.–75. Perzentil", "Box: 25th–75th percentile"),
-                    tr("Whisker: bis 1,5 × IQR", "Whiskers: up to 1.5 × IQR"),
+                    tr("Median\n(Linie, Zahl)", "Median\n(line, value)"),
+                    tr("Box: 25.–75.\nPerzentil", "Box: 25th–75th\npercentile"),
+                    tr("Whisker:\nbis 1,5 × IQR", "Whiskers:\nup to 1.5 × IQR"),
                 ],
-                loc="upper left", bbox_to_anchor=(1.01, 1), frameon=False,
+                loc="upper left", bbox_to_anchor=(1.005, 1), frameon=False,
+                handlelength=1.2, handletextpad=0.4, borderaxespad=0.25,
+                borderpad=0.2, labelspacing=0.6,
             )
     else:
         ax.text(0.5, 0.5, empty_message, transform=ax.transAxes,
