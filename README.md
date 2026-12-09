@@ -250,15 +250,23 @@ warning reports any resulting difference. The quarterly completed-project
 user analysis (02) is unchanged.
 
 **Main usage trends (09).** Only numerical indicators from the main section
-are compared overall, through 2025, in 2025 and in 2026. New project and
-service event counts show totals and quarterly averages (Σ / Ø/Q).
-Quarterly user, active project and serviced-project counts show quarterly
-averages rather than misleading sums of repeated people or projects.
-Cumulative users are period-end stocks; service duration is the mean of
-valid completed-service durations in days. Email shares use distinct
-addresses globally or within projects registered in the specified period.
-A dash indicates missing or unavailable data. The word cloud has no
-numerical indicator and is not included in this table.
+are compared in separate overall and period columns (through 2025, 2025,
+2026), followed by three quarterly-average columns for those periods and
+a final relative change of the 2026 quarterly average compared with 2025.
+For counts, the total columns sum the quarterly counts, including
+person-quarters or project-quarters where a person or project can occur in
+multiple quarters; they are not period-wide distinct-person/project counts.
+Cumulative users are period-end stocks in the total columns and average
+quarterly stocks in the quarterly columns. Service duration uses the mean
+per completed service for the period, and the equally weighted average of
+quarterly mean durations for the quarterly columns. Email shares use
+distinct addresses globally or within projects registered in the specified
+period; quarterly means average the shares of individual registration
+quarters. Quarters without a valid duration or email-share denominator are
+excluded from those averages. Trends are relative percentage changes,
+computed before rounding. A zero baseline with a positive current value
+is marked new; missing or unavailable comparisons are shown as a dash.
+The word cloud has no numerical indicator and is not included in this table.
 
 **Backup usage trends (23–24).** Both detailed overviews summarize all previously reported quarterly metrics,
 including active projects, projects with service and project problems,
