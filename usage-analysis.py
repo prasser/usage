@@ -1304,21 +1304,33 @@ def plot_unique_people_per_quarter_completed(projects: pd.DataFrame, output_dir:
     )
 
 
-def count_cumulative_completed_people_per_quarter(
+def count_cumulative_people_per_quarter(
     projects: pd.DataFrame, as_of: pd.Timestamp
 ) -> pd.DataFrame:
-    """Use the same completed-project cohort and completion anchor as Users over Time."""
-    selection = projects["Project Status"].astype("string").str.strip().str.casefold().eq("completed")
-    return count_unique_people_per_quarter(
-        projects, selection, date_column="Last Activity", cumulative=True, as_of=as_of,
+    """Accumulate distinct participants from all projects by registration quarter."""
+    # Match the email-domain analysis: no status, request-count, or origin filter.
+    selection = pd.Series(True, index=projects.index, dtype=bool)
+    counts = count_unique_people_per_quarter(
+        projects, selection, date_column=REGISTRATION_COLUMN, cumulative=True, as_of=as_of,
     )
+    # The email-domain analysis also includes rows without a valid registration
+    # date. Do not invent a quarter for participants who cannot be dated.
+    expected = int(count_unique_email_domains(projects).sum())
+    actual = int(counts["PIs + Team Members"].iloc[-1]) if not counts.empty else 0
+    if actual != expected:
+        LOGGER.warning(
+            "Cumulative users (%d) differ from email-domain total (%d): "
+            "%d unique participant(s) cannot be assigned to a valid registration quarter",
+            actual, expected, expected - actual,
+        )
+    return counts
 
 
-def plot_cumulative_completed_people_per_quarter(
+def plot_cumulative_people_per_quarter(
     projects: pd.DataFrame, output_dir: Path, *, as_of: pd.Timestamp
 ) -> RenderedFigure:
     return plot_unique_people_per_quarter(
-        count_cumulative_completed_people_per_quarter(projects, as_of), output_dir, "Completed",
+        count_cumulative_people_per_quarter(projects, as_of), output_dir, "All",
         "04_cumulative_unique_people_per_quarter.png",
         title=tr("Kumulierte Nutzende im Zeitverlauf", "Cumulative Users over Time"),
     )
@@ -1907,7 +1919,7 @@ def build_primary_overview_rows(
     add(f"{tr('Aktive Projekte', 'Active projects')} ({rate})",
         count_active_projects_per_quarter(projects, as_of))
 
-    cumulative = count_cumulative_completed_people_per_quarter(projects, as_of)
+    cumulative = count_cumulative_people_per_quarter(projects, as_of)
     for role in cumulative.columns:
         rows.append((
             f"{tr('Kumuliert', 'Cumulative')} · {report_category(role)}",
@@ -2531,7 +2543,7 @@ def main() -> None:
         (plot_registered_projects_per_quarter_by_origin, projects),
         (plot_unique_people_per_quarter_completed, projects),
         (partial(plot_active_projects_per_quarter, as_of=as_of), projects),
-        (partial(plot_cumulative_completed_people_per_quarter, as_of=as_of), projects),
+        (partial(plot_cumulative_people_per_quarter, as_of=as_of), projects),
     ]
     if requests is not None:
         created = requests.loc[requests["Quarter"].notna()].copy()
