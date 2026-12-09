@@ -1950,7 +1950,7 @@ def primary_duration_cells(durations: pd.Series) -> tuple[list[str], str]:
 def build_primary_overview_rows(
     projects: pd.DataFrame, as_of: pd.Timestamp, requests: pd.DataFrame | None = None
 ) -> list[tuple[str, list[str], str]]:
-    """Use the main-section indicators and preserve each metric's trend evaluation."""
+    """Summarize selected main-section indicators with their trend evaluations."""
     rows = []
 
     def add_row(label, result):
@@ -1970,32 +1970,29 @@ def build_primary_overview_rows(
     for role in people.columns:
         add(f"{tr('Nutzende', 'Users')} · {report_category(role)}", people[role])
 
-    add(tr("Aktive Projekte", "Active projects"), count_active_projects_per_quarter(projects, as_of))
-
     cumulative = count_cumulative_people_per_quarter(projects, as_of)
     for role in cumulative.columns:
         add_row(
-            f"{tr('Kumuliert', 'Cumulative')} · {report_category(role)}",
+            f"{tr('Nutzende (kumuliert)', 'Users (cumulative)')} · {report_category(role)}",
             primary_stock_cells(cumulative[role]),
         )
 
+    serviced_projects_label = tr("Projekte · Mit Serviceleistung", "Projects · With services")
+    service_total_label = tr("Serviceleistungen · Gesamt", "Services · Total")
+    duration_label = tr("Serviceleistungen · Laufzeit (Ø Tage)", "Services · Duration (avg days)")
     if requests is not None:
-        add(tr("Projekte mit Serviceleistung", "Projects with services"),
+        add(serviced_projects_label,
             count_projects_with_service_per_quarter(projects, requests, as_of))
         created = requests.loc[requests["Quarter"].notna()].copy()
         counts = combine_delivery_types(count_service_requests_by_type(created))
-        add(tr("Serviceleistungen gesamt", "Total services"), counts.sum(axis=1))
+        add(service_total_label, counts.sum(axis=1))
         for category in counts.columns:
             label = primary_service_labels().get(category, report_category(category))
-            add(label, counts[category])
+            add(f"{tr('Serviceleistungen', 'Services')} · {label}", counts[category])
         _, durations = completed_service_durations_per_quarter(requests)
-        add_row(
-            tr("Servicelaufzeit (Ø Tage/Service)", "Service duration (avg days/service)"),
-            primary_duration_cells(durations),
-        )
+        add_row(duration_label, primary_duration_cells(durations))
     else:
-        for label in (tr("Projekte mit Serviceleistung", "Projects with services"),
-                      tr("Serviceleistungen", "Services"), tr("Servicelaufzeit", "Service duration")):
+        for label in (serviced_projects_label, service_total_label, duration_label):
             rows.append((label, ["—"] * 8, "neutral"))
 
     # Period percentages retain the union of addresses within each period.
@@ -2059,10 +2056,10 @@ def plot_primary_overview(
         cellText=[[label, *values] for label, values, _ in rows],
         colLabels=headers, cellLoc="right", colLoc="center",
         colWidths=[0.32, 0.081, 0.081, 0.081, 0.081, 0.081, 0.081, 0.081, 0.113],
-        bbox=[0, 0.115, 1, 0.88],
+        bbox=[0, 0.01, 1, 0.98],
     )
     table.auto_set_font_size(False)
-    table.set_fontsize(9.0 if len(rows) <= 23 else 8.5)
+    table.set_fontsize(9.5 if len(rows) <= 23 else 9.0)
     trend_colors = {
         "good": ("#E7F2E9", "#235E39"),
         "bad": ("#F9E8E7", "#A03936"),
@@ -2086,18 +2083,6 @@ def plot_primary_overview(
                 cell.set_facecolor(background)
                 cell.set_text_props(color="#16324A", ha="left" if j == 0 else "right",
                                     weight="bold" if j in (4, 7) else "normal")
-    ax.text(
-        0, 0.073,
-        tr("Gesamt = Summe der Quartalszahlen (bei Nutzenden und Projekten ggf. Mehrfachzählung über Quartale); kumuliert = Periodenendbestand.",
-           "Total = sum of quarterly counts (users and projects may repeat across quarters); cumulative = period-end stock."),
-        transform=ax.transAxes, ha="left", va="center", color="#475569", fontsize=7.6,
-    )
-    ax.text(
-        0, 0.026,
-        tr("Laufzeit und E-Mail-Anteile: Periodenmittel bzw. -anteil; Ø/Quartal = Mittel beobachteter Quartalswerte; Trend = relative Änderung.",
-           "Duration and email shares: period mean or share; avg/quarter = mean of observed quarterly values; trend = relative change."),
-        transform=ax.transAxes, ha="left", va="center", color="#475569", fontsize=7.6,
-    )
     return save_figure(fig, output_dir, "09_primary_overview.png")
 
 
