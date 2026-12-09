@@ -1528,8 +1528,9 @@ def completed_project_durations_per_quarter(projects: pd.DataFrame) -> tuple[pd.
 def plot_quarterly_duration_boxplots(
     quarters: pd.PeriodIndex, durations: pd.Series, output_dir: Path, *,
     title: str, xlabel: str, ylabel: str, empty_message: str, filename: str,
+    y_max: int = 730, show_legend: bool = False,
 ) -> RenderedFigure:
-    """Render duration distributions with median labels and a 730-day display limit."""
+    """Render duration distributions with median labels and a configurable display limit."""
     groups = {quarter: group.to_list() for quarter, group in durations.groupby(level=0)}
     samples = [groups.get(quarter, []) for quarter in quarters]
     stats = pd.DataFrame(index=quarters)
@@ -1550,7 +1551,7 @@ def plot_quarterly_duration_boxplots(
     nonempty = [(position, values) for position, values in zip(positions, samples) if values]
     if nonempty:
         boxes = ax.boxplot([values for _, values in nonempty], positions=[position for position, _ in nonempty],
-                   widths=0.5, manage_ticks=False, showfliers=False, patch_artist=True,
+                   widths=0.5, manage_ticks=False, showfliers=False, patch_artist=True, whis=1.5,
                    boxprops={"facecolor": "C0", "alpha": 0.20, "edgecolor": "C0"},
                    medianprops={"color": "C1", "linewidth": 2},
                    whiskerprops={"color": "C0"}, capprops={"color": "C0"})
@@ -1559,10 +1560,21 @@ def plot_quarterly_duration_boxplots(
         for index, (position, _) in enumerate(nonempty):
             median = stats.loc[quarters[position], "Median days"]
             whisker_top = max(boxes["whiskers"][2 * index + 1].get_ydata())
-            label_y = min(float(whisker_top) + 10, 690)
+            label_y = min(float(whisker_top) + 10, y_max * (690 / 730))
             ax.text(
                 position, label_y, chart_number(median),
                 ha="center", va="bottom", fontsize=9, fontweight="bold", color="C1",
+            )
+        if show_legend:
+            ax.legend(
+                [boxes["medians"][0], boxes["boxes"][0], boxes["whiskers"][0]],
+                [
+                    tr("Median (Linie und Zahl)", "Median (line and value)"),
+                    tr("Box: 25.–75. Perzentil", "Box: 25th–75th percentile"),
+                    tr("Whisker: bis 1,5 × IQR", "Whiskers: up to 1.5 × IQR"),
+                ],
+                loc="upper left", bbox_to_anchor=(1.01, 1), frameon=False,
+                title=tr("Ausreißer ausgeblendet", "Outliers hidden"),
             )
     else:
         ax.text(0.5, 0.5, empty_message, transform=ax.transAxes,
@@ -1574,7 +1586,7 @@ def plot_quarterly_duration_boxplots(
     ax.set_xticks(positions, labels)
     ax.set_xlim(-0.5, max(0.5, len(quarters) - 0.5))
     # Limit only the visible range, not the underlying duration statistics.
-    ax.set_ylim(0, 365 * 2)
+    ax.set_ylim(0, y_max)
     ax.yaxis.set_major_locator(MaxNLocator(integer=True))
     ax.set_axisbelow(True)
     ax.grid(axis="y", alpha=0.25)
@@ -2293,6 +2305,7 @@ def plot_completed_service_duration_per_quarter(
         empty_message=tr("Keine abgeschlossenen Serviceleistungen mit gültiger Laufzeit",
                          "No completed services with valid duration"),
         filename="07_completed_service_duration_per_quarter.png",
+        y_max=365, show_legend=True,
     )
 
 
